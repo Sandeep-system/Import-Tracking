@@ -221,6 +221,7 @@ export interface PurchaseOrderItem {
   supplier_invoice_date?: string | null;
   invoice_amount?: number | null;
   customs_duty_pct?: number | null;
+  duty_paid?: boolean | null;
   legacy_source_sheet?: string | null;
   legacy_excel_row?: number | null;
   receipts?: Receipt[];
@@ -392,6 +393,7 @@ export interface IncomingStockItem {
   supplier_invoice_date?: string | null;
   invoice_amount?: number | null;
   customs_duty_pct?: number | null;
+  duty_paid?: boolean | null;
   hsn_code?: string | null;
   bis?: string | null;
   source_sheet?: 'INCOMING SE' | 'INCOMING CLOSE' | string;

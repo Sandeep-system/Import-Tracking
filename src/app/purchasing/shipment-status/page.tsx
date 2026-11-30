@@ -13,9 +13,11 @@ import {
   Ship, 
   Clock, 
   Building2, 
-  Info
+  Info,
+  CheckCircle2
 } from 'lucide-react';
 import { dataStore } from '@/lib/dataStore';
+import { useAuth } from '@/context/AuthContext';
 import { PurchaseOrder, PurchaseOrderItem, IncomingStockItem } from '@/types';
 import { formatDate, formatWeight, cn, normalizeDateStr } from '@/lib/utils';
 import * as XLSX from 'xlsx';
@@ -114,6 +116,7 @@ interface ActiveLotRow {
   inr_value: number;
   duty_pct: number;
   duty_amount_inr: number;
+  duty_paid: boolean;
   total_amount_inr: number;
   delivery_terms: string;
   port_of_loading: string;
@@ -151,6 +154,7 @@ function formatPiecesDisplay(items: { pieces?: number | string | null }[]): stri
 }
 
 function ShipmentStatusContent() {
+  const { isViewer } = useAuth();
   const [dataVersion, setDataVersion] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<'ALL' | 'IN_TRANSIT' | 'READY'>('ALL');
@@ -229,6 +233,7 @@ function ShipmentStatusContent() {
         container_type?: string | null;
         container_count?: number | null;
         customs_duty_pct?: number | null;
+        duty_paid?: boolean | null;
         pieces?: number | string | null;
         origin_country?: string | null;
         status: 'Ready to Ship' | 'In Transit';
@@ -284,6 +289,7 @@ function ShipmentStatusContent() {
         container_count: inc.container_count ?? matchedItem?.container_count ?? null,
         pieces: inc.pieces ?? matchedItem?.pieces ?? null,
         customs_duty_pct: inc.customs_duty_pct ?? matchedItem?.customs_duty_pct ?? null,
+        duty_paid: inc.duty_paid ?? matchedItem?.duty_paid ?? null,
         origin_country: inc.make || matchedPo?.origin || matchedPo?.origin_make_name || null,
         status: status
       });
@@ -336,6 +342,7 @@ function ShipmentStatusContent() {
           container_count: item.container_count ?? null,
           pieces: item.pieces ?? null,
           customs_duty_pct: item.customs_duty_pct ?? null,
+          duty_paid: item.duty_paid ?? null,
           origin_country: po.origin || po.origin_make_name || null,
           status: status
         });
@@ -383,6 +390,7 @@ function ShipmentStatusContent() {
         : calculateDefaultDutyPct(uniqueGrades, first.origin_country);
 
       const dutyAmountInr = Math.round(inrValue * (dutyPct / 100));
+      const dutyPaid = group.items.some(i => Boolean(i.duty_paid));
       const totalAmountInr = inrValue + dutyAmountInr;
 
       // Container type & count
@@ -414,6 +422,7 @@ function ShipmentStatusContent() {
         inr_value: inrValue,
         duty_pct: dutyPct,
         duty_amount_inr: dutyAmountInr,
+        duty_paid: dutyPaid,
         total_amount_inr: totalAmountInr,
         delivery_terms: first.ter || 'FOB',
         port_of_loading: group.items.find(i => i.pol)?.pol || first.pol || '—',
@@ -497,8 +506,9 @@ function ShipmentStatusContent() {
       'currency': r.currency,
       'amount': Number(r.invoice_amount.toFixed(2)),
       'inr value': r.inr_value,
-      'Duty %': `${r.duty_pct}%`,
       'Duty Amount (INR)': r.duty_amount_inr,
+      'Duty %': `${r.duty_pct}%`,
+      'Duty Paid': r.duty_paid ? 'Paid' : '',
       'total amount inr': r.total_amount_inr,
       'ter': r.delivery_terms,
       'pol': r.port_of_loading,
@@ -677,7 +687,7 @@ function ShipmentStatusContent() {
         <div className="flex items-center justify-between px-4 py-2.5 bg-slate-50/90 border-b border-slate-200 text-xs text-slate-600">
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 text-[10px] font-bold">
-              20 Columns
+              21 Columns
             </span>
             <span className="text-[11px] font-medium text-slate-500">
               ↔ Horizontal scroll enabled: Scroll sideways to view complete shipping, logistics, container & landed cost details
@@ -760,12 +770,17 @@ function ShipmentStatusContent() {
                   INR Value
                 </th>
 
-                {/* 14. Duty % */}
+                {/* 14. Duty */}
                 <th className="sticky top-0 z-30 !bg-slate-900 !text-white text-[11px] font-extrabold uppercase tracking-wider py-3.5 px-3 text-center border-r border-b-2 border-slate-800 whitespace-nowrap shadow-[0_2px_4px_rgba(0,0,0,0.15)]">
-                  Duty %
+                  Duty
                 </th>
 
-                {/* 15. Total Amount INR */}
+                {/* 15. Duty Paid */}
+                <th className="sticky top-0 z-30 !bg-slate-900 !text-white text-[11px] font-extrabold uppercase tracking-wider py-3.5 px-3 text-center border-r border-b-2 border-slate-800 whitespace-nowrap shadow-[0_2px_4px_rgba(0,0,0,0.15)]">
+                  Duty Paid
+                </th>
+
+                {/* 16. Total Amount INR */}
                 <th className="sticky top-0 z-30 !bg-emerald-950 !text-emerald-300 text-[11px] font-extrabold uppercase tracking-wider py-3.5 px-3 text-right border-r border-b-2 border-slate-800 whitespace-nowrap shadow-[0_2px_4px_rgba(0,0,0,0.15)]">
                   Total Amount INR
                 </th>
@@ -799,7 +814,7 @@ function ShipmentStatusContent() {
             <tbody className="text-slate-700">
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={20} className="py-12 text-center text-slate-400 bg-white">
+                  <td colSpan={21} className="py-12 text-center text-slate-400 bg-white">
                     <Compass className="h-8 w-8 mx-auto mb-2 text-slate-300" />
                     <p className="text-sm font-semibold text-slate-600">No active shipments matching criteria</p>
                     <p className="text-xs text-slate-400 mt-1">Try resetting the stage filter or search keyword.</p>
@@ -917,17 +932,58 @@ function ShipmentStatusContent() {
                         ₹{r.inr_value.toLocaleString()}
                       </td>
 
-                      {/* 14. Duty % */}
+                      {/* 14. Duty */}
                       <td className="py-2.5 px-3 text-center border-r border-b border-slate-100">
-                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold font-mono text-[11px]">
-                          {r.duty_pct}%
-                        </span>
-                        <span className="block text-[10px] text-slate-400 mt-0.5 font-mono">
+                        <span className="block text-[13px] font-extrabold font-mono text-amber-900 whitespace-nowrap leading-tight">
                           ₹{r.duty_amount_inr.toLocaleString()}
+                        </span>
+                        <span className="inline-block mt-1 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 font-semibold font-mono text-[10px] leading-none">
+                          {r.duty_pct}%
                         </span>
                       </td>
 
-                      {/* 15. Total Amount INR */}
+                      {/* 15. Duty Paid */}
+                      <td className="py-2.5 px-3 text-center border-r border-b border-slate-100">
+                        {isViewer ? (
+                          r.duty_paid ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[11px]">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Paid
+                            </span>
+                          ) : null
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              dataStore.updateLotShipmentDetails({
+                                lotNumber: r.lot_number,
+                                dutyPaid: !r.duty_paid,
+                              });
+                              setDataVersion((v) => v + 1);
+                            }}
+                            title={r.duty_paid ? 'Click to clear Paid status' : 'Click to mark duty as Paid'}
+                            aria-label={r.duty_paid ? `Duty Paid for Lot ${r.lot_number}, click to clear` : `Mark duty Paid for Lot ${r.lot_number}`}
+                            className={cn(
+                              'inline-flex items-center justify-center gap-1 rounded-full transition-all cursor-pointer',
+                              r.duty_paid
+                                ? 'px-2.5 py-0.5 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 font-bold text-[11px] shadow-xs'
+                                : 'w-full min-h-[26px] border border-dashed border-transparent hover:border-emerald-300 hover:bg-emerald-50/70 opacity-0 hover:opacity-100 focus-visible:opacity-100 text-[10px] font-semibold text-emerald-700'
+                            )}
+                          >
+                            {r.duty_paid ? (
+                              <>
+                                <CheckCircle2 className="w-3 h-3" />
+                                Paid
+                              </>
+                            ) : (
+                              '+ Mark Paid'
+                            )}
+                          </button>
+                        )}
+                      </td>
+
+                      {/* 16. Total Amount INR */}
                       <td className="py-2.5 px-3 text-right font-mono font-extrabold text-emerald-800 bg-emerald-50/60 border-r border-b border-slate-100">
                         ₹{r.total_amount_inr.toLocaleString()}
                       </td>
@@ -1005,17 +1061,22 @@ function ShipmentStatusContent() {
                     ₹{summaryMetrics.totalInrValue.toLocaleString()}
                   </td>
 
-                  {/* Column 14: Duty % */}
+                  {/* Column 14: Duty */}
                   <td className="!bg-slate-900 !text-amber-300 py-3 px-3 text-center font-mono border-r border-t-2 border-slate-800">
                     ₹{summaryMetrics.totalDutyInr.toLocaleString()}
                   </td>
 
-                  {/* Column 15: Total Amount INR */}
+                  {/* Column 15: Duty Paid */}
+                  <td className="!bg-slate-900 !text-slate-400 py-3 px-3 text-center border-r border-t-2 border-slate-800">
+                    —
+                  </td>
+
+                  {/* Column 16: Total Amount INR */}
                   <td className="!bg-emerald-950 !text-emerald-300 py-3 px-3 text-right font-mono border-r border-t-2 border-slate-800">
                     ₹{summaryMetrics.grandTotalInr.toLocaleString()}
                   </td>
 
-                  {/* Columns 16-20: TER to SIMS */}
+                  {/* Columns 17-21: TER to SIMS */}
                   <td colSpan={5} className="!bg-slate-900 !text-slate-400 py-3 px-3 text-center border-t-2 border-slate-800">
                     —
                   </td>

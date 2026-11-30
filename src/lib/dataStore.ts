@@ -1168,6 +1168,7 @@ class Store {
       if (params.containerType !== undefined) target.container_type = item.container_type;
       if (params.containerCount !== undefined) target.container_count = item.container_count;
       if (params.customsDutyPct !== undefined) target.customs_duty_pct = item.customs_duty_pct;
+      if (item.duty_paid !== undefined) target.duty_paid = item.duty_paid;
       target.received_status = 'IN_TRANSIT';
       target.source_sheet = 'INCOMING SE';
       if (!preserveWeight) target.weight = cargoWeight;
@@ -1219,6 +1220,7 @@ class Store {
         container_type: params.containerType ? params.containerType.trim() : item.container_type || null,
         container_count: params.containerCount ?? item.container_count ?? 1,
         customs_duty_pct: params.customsDutyPct ?? item.customs_duty_pct ?? null,
+        duty_paid: item.duty_paid ?? null,
         source_sheet: 'INCOMING SE',
         linked_po_number: po.po_number,
         linked_po_id: po.id
@@ -3202,6 +3204,7 @@ class Store {
     containerType?: string;
     containerCount?: number;
     customsDutyPct?: number;
+    dutyPaid?: boolean | null;
     invoiceAmount?: number;
     forwarderName?: string;
     paymentTerms?: string;
@@ -3224,6 +3227,7 @@ class Store {
           if (params.containerType !== undefined) inc.container_type = params.containerType;
           if (params.containerCount !== undefined) inc.container_count = params.containerCount;
           if (params.customsDutyPct !== undefined) inc.customs_duty_pct = params.customsDutyPct;
+          if (params.dutyPaid !== undefined) inc.duty_paid = params.dutyPaid;
           if (params.invoiceAmount !== undefined) inc.invoice_amount = params.invoiceAmount;
           if (params.forwarderName !== undefined) inc.forwarder_name = params.forwarderName;
           if (params.paymentTerms !== undefined) inc.payment_terms = params.paymentTerms;
@@ -3252,6 +3256,7 @@ class Store {
             if (params.containerType !== undefined) item.container_type = params.containerType;
             if (params.containerCount !== undefined) item.container_count = params.containerCount;
             if (params.customsDutyPct !== undefined) item.customs_duty_pct = params.customsDutyPct;
+            if (params.dutyPaid !== undefined) item.duty_paid = params.dutyPaid;
             if (params.invoiceAmount !== undefined) item.invoice_amount = params.invoiceAmount;
             if (params.forwarderName !== undefined) item.forwarder_name = params.forwarderName;
             if (params.paymentTerms !== undefined) item.payment_terms = params.paymentTerms;
@@ -3264,6 +3269,17 @@ class Store {
           }
         }
       }
+    }
+
+    if (params.dutyPaid !== undefined) {
+      this.addAuditLog(
+        'LOT_DUTY_PAID_UPDATE',
+        'incoming_stock',
+        params.lotNumber.trim(),
+        params.dutyPaid
+          ? `Marked customs duty as Paid for Lot ${params.lotNumber.trim()}`
+          : `Cleared customs duty Paid mark for Lot ${params.lotNumber.trim()}`
+      );
     }
 
     this.save();
