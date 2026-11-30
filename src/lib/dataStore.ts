@@ -221,15 +221,26 @@ class Store {
         const rawPos: PurchaseOrder[] = Array.isArray(remote.purchaseOrders) 
           ? remote.purchaseOrders 
           : (Array.isArray(remote.userPurchaseOrders) ? remote.userPurchaseOrders : []);
+        const basePoMap = new Map<string, PurchaseOrder>();
         const poMap = new Map<string, PurchaseOrder>();
         for (const basePo of (initialDataRaw.purchaseOrders || [])) {
           if (!this.deletedPoIds.has(basePo.id) && !this.deletedPoIds.has(basePo.po_number)) {
-            poMap.set(basePo.id || `po-${basePo.po_number}`, basePo as unknown as PurchaseOrder);
+            const key = basePo.id || `po-${basePo.po_number}`;
+            if (!basePoMap.has(key)) {
+              basePoMap.set(key, basePo as unknown as PurchaseOrder);
+              poMap.set(key, basePo as unknown as PurchaseOrder);
+            }
           }
         }
         for (const po of rawPos) {
           if (!this.deletedPoIds.has(po.id) && !this.deletedPoIds.has(po.po_number)) {
-            poMap.set(po.id || `po-${po.po_number}`, po);
+            const key = po.id || `po-${po.po_number}`;
+            const basePo = basePoMap.get(key);
+            // Guard against stale remote active snapshots re-opening baseline closed orders
+            if (basePo?.is_closed && !po.is_closed && (po.items?.length || 0) <= (basePo.items?.length || 0)) {
+              continue;
+            }
+            poMap.set(key, po);
           }
         }
         this.state.purchaseOrders = Array.from(poMap.values());
@@ -288,16 +299,35 @@ class Store {
         this.state.customers = remote.customers;
       }
       if (Array.isArray(remote.incomingStock) && remote.incomingStock.length > 0) {
+        const baselineIncMap = new Map<string, IncomingStockItem>();
+        for (const rawInc of [...((incomingStockRaw.inTransit || []) as unknown as IncomingStockItem[]), ...((incomingStockRaw.received || []) as unknown as IncomingStockItem[])]) {
+          if (rawInc && rawInc.id) {
+            baselineIncMap.set(rawInc.id, normalizeIncomingStockItem(rawInc));
+          }
+        }
         const incMap = new Map<string, IncomingStockItem>();
         for (const i of (this.state.incomingStock || [])) {
           if (i.id) incMap.set(i.id, i);
         }
         for (const savedInc of remote.incomingStock) {
-          if (savedInc.id) {
-            const existing = incMap.get(savedInc.id);
-            const merged = existing ? { ...existing, ...savedInc } : savedInc;
-            incMap.set(savedInc.id, normalizeIncomingStockItem(merged));
+          if (!savedInc || !savedInc.id) continue;
+          const idStr = String(savedInc.id);
+          const isWorkbookRow = idStr.startsWith('inc-se-') || idStr.startsWith('inc-close-');
+          const baselineInc = baselineIncMap.get(idStr);
+          if (isWorkbookRow) {
+            // Discard stale row-indexed entries removed/shifted in newer workbooks
+            if (!baselineInc) continue;
+            const baseLot = (baselineInc.lot_number || '').trim().toLowerCase();
+            const savedLot = (savedInc.lot_number || '').trim().toLowerCase();
+            if (baseLot && savedLot && baseLot !== savedLot) continue;
           }
+          const existing = incMap.get(idStr);
+          const merged = existing ? { ...existing, ...savedInc } : savedInc;
+          // Preserve authoritative workbook weight so legacy edits cannot inflate/corrupt row totals
+          if (isWorkbookRow && baselineInc) {
+            merged.weight = baselineInc.weight;
+          }
+          incMap.set(idStr, normalizeIncomingStockItem(merged));
         }
         this.state.incomingStock = Array.from(incMap.values());
       }
@@ -1105,37 +1135,56 @@ class Store {
     const cargoWeight = item.ready_quantity || item.received_quantity || item.ordered_quantity;
     const lotNo = item.lot_number.trim();
 
-    // Create or update incoming stock item linked to this PO Item
+    // Create or update incoming stock item linked to this PO Item (matching strictly per item, or updating existing workbook rows without overwriting consolidated weights)
     const incId = `inc-po-${po.po_number}-${item.id}`;
+    const lotLower = lotNo.toLowerCase();
     let incomingItem = (this.state.incomingStock || []).find(
-      i => i.id === incId || (i.linked_po_number === po.po_number && (i.lot_number === lotNo || i.id.includes(item.id)))
+      i => i.id === incId || (i as any).linked_po_item_id === item.id || i.id.includes(item.id)
+    );
+    if (!incomingItem) {
+      incomingItem = (this.state.incomingStock || []).find(
+        i => i.linked_po_number === po.po_number && (i.lot_number || '').trim().toLowerCase() === lotLower && Math.abs((Number(i.weight) || 0) - cargoWeight) < 1
+      );
+    }
+    const existingLotWorkbookRows = (this.state.incomingStock || []).filter(
+      i => String(i.id || '').startsWith('inc-se-') && (i.lot_number || '').trim().toLowerCase() === lotLower
     );
 
+    const applyShippedMeta = (target: IncomingStockItem, preserveWeight: boolean) => {
+      target.lot_number = lotNo;
+      target.date_of_shipment = params.dateOfShipment;
+      target.eta_seaport = params.etaSeaport;
+      target.heat_no = params.heatNo || target.heat_no;
+      target.sims = params.sims || target.sims;
+      target.delivery_terms = params.deliveryTerms || target.delivery_terms;
+      target.payment_terms = params.paymentTerms || target.payment_terms;
+      target.port = params.port || target.port || 'N.S.';
+      target.container_no = params.containerNo?.trim() || target.container_no || item.container_no || null;
+      target.port_of_loading = params.portOfLoading?.trim() || target.port_of_loading || item.port_of_loading || null;
+      if (params.forwarderName !== undefined) target.forwarder_name = item.forwarder_name;
+      if (params.supplierInvoice !== undefined) target.supplier_invoice = item.supplier_invoice;
+      if (params.supplierInvoiceDate !== undefined) target.supplier_invoice_date = item.supplier_invoice_date;
+      if (params.invoiceAmount !== undefined) target.invoice_amount = item.invoice_amount;
+      if (params.containerType !== undefined) target.container_type = item.container_type;
+      if (params.containerCount !== undefined) target.container_count = item.container_count;
+      if (params.customsDutyPct !== undefined) target.customs_duty_pct = item.customs_duty_pct;
+      target.received_status = 'IN_TRANSIT';
+      target.source_sheet = 'INCOMING SE';
+      if (!preserveWeight) target.weight = cargoWeight;
+      if (item.pieces) target.pieces = item.pieces;
+      if (params.hsnCode !== undefined) target.hsn_code = params.hsnCode ? params.hsnCode.trim() : target.hsn_code || null;
+      target.currency = item.currency || po.currency || target.currency || 'USD';
+      if (item.purchase_price) target.price = item.purchase_price;
+    };
+
     if (incomingItem) {
-      incomingItem.lot_number = lotNo;
-      incomingItem.date_of_shipment = params.dateOfShipment;
-      incomingItem.eta_seaport = params.etaSeaport;
-      incomingItem.heat_no = params.heatNo || incomingItem.heat_no;
-      incomingItem.sims = params.sims || incomingItem.sims;
-      incomingItem.delivery_terms = params.deliveryTerms || incomingItem.delivery_terms;
-      incomingItem.payment_terms = params.paymentTerms || incomingItem.payment_terms;
-      incomingItem.port = params.port || incomingItem.port || 'N.S.';
-      incomingItem.container_no = params.containerNo?.trim() || incomingItem.container_no || item.container_no || null;
-      incomingItem.port_of_loading = params.portOfLoading?.trim() || incomingItem.port_of_loading || item.port_of_loading || null;
-      if (params.forwarderName !== undefined) incomingItem.forwarder_name = item.forwarder_name;
-      if (params.supplierInvoice !== undefined) incomingItem.supplier_invoice = item.supplier_invoice;
-      if (params.supplierInvoiceDate !== undefined) incomingItem.supplier_invoice_date = item.supplier_invoice_date;
-      if (params.invoiceAmount !== undefined) incomingItem.invoice_amount = item.invoice_amount;
-      if (params.containerType !== undefined) incomingItem.container_type = item.container_type;
-      if (params.containerCount !== undefined) incomingItem.container_count = item.container_count;
-      if (params.customsDutyPct !== undefined) incomingItem.customs_duty_pct = item.customs_duty_pct;
-      incomingItem.received_status = 'IN_TRANSIT';
-      incomingItem.source_sheet = 'INCOMING SE';
-      incomingItem.weight = cargoWeight;
-      if (item.pieces) incomingItem.pieces = item.pieces;
-      if (params.hsnCode !== undefined) incomingItem.hsn_code = params.hsnCode ? params.hsnCode.trim() : incomingItem.hsn_code || null;
-      incomingItem.currency = item.currency || po.currency || incomingItem.currency || 'USD';
-      if (item.purchase_price) incomingItem.price = item.purchase_price;
+      const isSharedOrWorkbookRow = String(incomingItem.id || '').startsWith('inc-se-') && existingLotWorkbookRows.some(w => w.id === incomingItem!.id) && Math.abs((Number(incomingItem.weight) || 0) - cargoWeight) >= 1;
+      applyShippedMeta(incomingItem, isSharedOrWorkbookRow);
+    } else if (existingLotWorkbookRows.length > 0) {
+      incomingItem = existingLotWorkbookRows[0];
+      for (const row of existingLotWorkbookRows) {
+        applyShippedMeta(row, true);
+      }
     } else {
       incomingItem = {
         id: incId,
@@ -1423,18 +1472,34 @@ class Store {
       this.state.receipts.push(newReceipt);
       createdReceipts.push(newReceipt);
 
-      // Create or update incoming stock item linked to this PO Item
+      // Create or update incoming stock item linked to this PO Item cleanly without overwriting consolidated lots
       const incId = `inc-po-${po.po_number}-${item.id}`;
+      const lotLower = lotNo.toLowerCase();
       let incomingItem = (this.state.incomingStock || []).find(
-        i => i.id === incId || (i.linked_po_number === po.po_number && (i.lot_number === lotNo || i.id.includes(item.id)))
+        i => i.id === incId || (i as any).linked_po_item_id === item.id || i.id.includes(item.id)
+      );
+      if (!incomingItem) {
+        incomingItem = (this.state.incomingStock || []).find(
+          i => i.linked_po_number === po.po_number && (i.lot_number || '').trim().toLowerCase() === lotLower && Math.abs((Number(i.weight) || 0) - qty) < 1
+        );
+      }
+      const existingLotWorkbookRows = (this.state.incomingStock || []).filter(
+        i => String(i.id || '').startsWith('inc-se-') && (i.lot_number || '').trim().toLowerCase() === lotLower
       );
       if (incomingItem) {
+        const preserveWeight = String(incomingItem.id || '').startsWith('inc-se-') && Math.abs((Number(incomingItem.weight) || 0) - qty) >= 1;
         incomingItem.lot_number = lotNo;
-        incomingItem.weight = qty;
+        if (!preserveWeight) incomingItem.weight = qty;
         incomingItem.pieces = piecesVal;
         incomingItem.received_status = 'READY';
         if (params.containerNo) incomingItem.container_no = params.containerNo.trim();
         if (params.portOfLoading) incomingItem.port_of_loading = params.portOfLoading.trim();
+      } else if (existingLotWorkbookRows.length > 0) {
+        for (const row of existingLotWorkbookRows) {
+          row.received_status = 'READY';
+          if (params.containerNo) row.container_no = params.containerNo.trim();
+          if (params.portOfLoading) row.port_of_loading = params.portOfLoading.trim();
+        }
       } else {
         incomingItem = {
           id: incId,
@@ -2622,13 +2687,21 @@ class Store {
 
       const distinctPos = Array.from(new Set(cands.map(c => c.po_number)));
 
-      // Case A: Only 1 PO associated with this lot -> All incoming items belong to it
+      // Case A: Only 1 PO associated with this lot -> Assign PO and match exact line items by weight/grade where available
       if (distinctPos.length === 1) {
         const singlePo = cands[0];
         for (const inc of incs) {
-          inc.linked_po_number = singlePo.po_number;
-          inc.linked_po_id = singlePo.po_id;
-          (inc as any).linked_po_item_id = singlePo.item_id;
+          const incWeight = Number(inc.weight || 0);
+          const incGKey = canonicalGradeKey(inc.grade || (inc as any).grade_code);
+          const lineMatch = incWeight > 0
+            ? (cands.find(c => !c.claimed && incGKey && c.gKey === incGKey && Math.abs(c.qty - incWeight) < 1) ||
+               cands.find(c => !c.claimed && Math.abs(c.qty - incWeight) < 1))
+            : undefined;
+          const chosen = lineMatch || singlePo;
+          if (lineMatch) lineMatch.claimed = true;
+          inc.linked_po_number = chosen.po_number;
+          inc.linked_po_id = chosen.po_id;
+          (inc as any).linked_po_item_id = chosen.item_id;
         }
         continue;
       }

@@ -82,9 +82,9 @@ function LotsContent() {
     return dataStore.getLots().filter(l => Boolean(l.lot_number && l.lot_number.trim() && !l.lot_number.startsWith('LOT-undefined')));
   }, [dataVersion]);
 
-  // Derived metadata map for each lot: Material, Arriving Date, Payment Terms, and Linked POs
+  // Derived metadata map for each lot: Material, Arriving Date, Payment Terms, Linked POs, and Receiving Status
   const lotMetaMap = useMemo(() => {
-    const map: Record<string, { material: string; arrivingDate: string; paymentTerms: string; linkedPos: string[] }> = {};
+    const map: Record<string, { material: string; arrivingDate: string; paymentTerms: string; linkedPos: string[]; receivedStatus: string }> = {};
     const allPOs = dataStore.getPurchaseOrders();
     const allIncoming = dataStore.getIncomingStock();
     const allReceipts = dataStore.getReceipts();
@@ -124,13 +124,15 @@ function LotsContent() {
       });
 
       // 3. Look up from PO and items
+      const poItemsForLot: any[] = [];
       allPOs.forEach(po => {
-        const hasItem = po.items?.some(it => 
+        const matchedItems = (po.items || []).filter(it => 
           (it.lot_number || '').trim().toLowerCase() === lotKey ||
           it.receipts?.some(r => (r.lot_number || '').trim().toLowerCase() === lotKey) ||
           it.id === lot.purchase_order_item_id
         );
-        if (hasItem && po.po_number?.trim()) {
+        if (matchedItems.length > 0 && po.po_number?.trim()) {
+          poItemsForLot.push(...matchedItems);
           poSet.add(po.po_number.trim());
           if (po.payment_terms && (!paymentTerms || paymentTerms === 'DP at sight')) {
             paymentTerms = po.payment_terms;
@@ -138,7 +140,7 @@ function LotsContent() {
           if (!arrivingDate && po.expected_delivery_date) {
             arrivingDate = po.expected_delivery_date;
           }
-          const item = po.items?.find(it => (it.lot_number || '').trim().toLowerCase() === lotKey || it.id === lot.purchase_order_item_id);
+          const item = matchedItems[0];
           if (item) {
             if (item.eta_seaport) arrivingDate = item.eta_seaport;
             else if (item.expected_delivery_date && !arrivingDate) arrivingDate = item.expected_delivery_date;
@@ -157,15 +159,52 @@ function LotsContent() {
         else if (lot.created_at) arrivingDate = lot.created_at.split('T')[0];
       }
 
+      // Compute lot receiving stage across PO items and incoming records
+      const isAllPoRec = poItemsForLot.length > 0 && poItemsForLot.every(it => it.status === 'Received' || it.status?.startsWith('Closed'));
+      const isAllIncRec = matchingIncs.length > 0 && matchingIncs.every(i => i.received_status === 'RECEIVED');
+      const hasAnyPoRec = poItemsForLot.some(it => it.status === 'Received' || it.status?.startsWith('Closed'));
+      const hasAnyIncRec = matchingIncs.some(i => i.received_status === 'RECEIVED');
+      const hasAnyTransit = poItemsForLot.some(it => it.status === 'In Transit') || matchingIncs.some(i => i.received_status === 'IN_TRANSIT');
+      const hasAnyReady = poItemsForLot.some(it => it.status === 'Ready to Ship') || matchingIncs.some(i => i.received_status === 'READY');
+
+      let receivedStatus = 'In Transit';
+      if (isAllPoRec || isAllIncRec) {
+        receivedStatus = 'Received';
+      } else if ((hasAnyPoRec || hasAnyIncRec) && hasAnyTransit) {
+        receivedStatus = 'Partially Received';
+      } else if (hasAnyPoRec || hasAnyIncRec) {
+        receivedStatus = 'Received';
+      } else if (hasAnyTransit) {
+        receivedStatus = 'In Transit';
+      } else if (hasAnyReady) {
+        receivedStatus = 'Ready to Ship';
+      } else if (lot.available_qty > 0) {
+        receivedStatus = 'Received';
+      }
+
       map[lot.id] = {
         material,
         arrivingDate,
         paymentTerms,
-        linkedPos: Array.from(poSet)
+        linkedPos: Array.from(poSet),
+        receivedStatus
       };
     }
     return map;
   }, [allLots, dataVersion]);
+
+  const lotStageCounts = useMemo(() => {
+    let inTransit = 0;
+    let ready = 0;
+    let received = 0;
+    for (const lot of allLots) {
+      const st = lotMetaMap[lot.id]?.receivedStatus;
+      if (st === 'In Transit') inTransit++;
+      else if (st === 'Ready to Ship') ready++;
+      else if (st === 'Received' || st === 'Partially Received') received++;
+    }
+    return { inTransit, ready, received };
+  }, [allLots, lotMetaMap]);
 
   // Dropdown Options
   const uniqueGrades = useMemo(() => {
@@ -222,9 +261,13 @@ function LotsContent() {
 
         // Status filter
         if (selectedStatus !== 'ALL') {
-          if (selectedStatus === 'IN_STOCK' && (l.available_qty || 0) <= 0) return false;
-          if (selectedStatus === 'DEPLETED' && (l.available_qty || 0) > 0) return false;
-          if (selectedStatus !== 'IN_STOCK' && selectedStatus !== 'DEPLETED' && l.status !== selectedStatus) {
+          const recStatus = meta?.receivedStatus || 'In Transit';
+          if ((selectedStatus === 'IN_TRANSIT' || selectedStatus === 'In Transit') && recStatus !== 'In Transit') return false;
+          else if ((selectedStatus === 'READY' || selectedStatus === 'Ready' || selectedStatus === 'Ready to Ship') && recStatus !== 'Ready to Ship') return false;
+          else if ((selectedStatus === 'RECEIVED' || selectedStatus === 'Received') && recStatus !== 'Received' && recStatus !== 'Partially Received') return false;
+          else if (selectedStatus === 'IN_STOCK' && (l.available_qty || 0) <= 0) return false;
+          else if (selectedStatus === 'DEPLETED' && (l.available_qty || 0) > 0) return false;
+          else if (!['IN_TRANSIT', 'In Transit', 'READY', 'Ready', 'Ready to Ship', 'RECEIVED', 'Received', 'IN_STOCK', 'DEPLETED'].includes(selectedStatus) && l.status !== selectedStatus) {
             return false;
           }
         }
@@ -502,33 +545,7 @@ function LotsContent() {
     const item = po?.items?.find(it => (it.lot_number || '').trim().toLowerCase() === lotKey || it.id === lot.purchase_order_item_id);
     const inc = incItems[0];
 
-    // Accurate calculation of lot receiving status across all linked PO items and incoming records
-    const poItemsForLot = allPOs.flatMap(p => p.items || []).filter(it =>
-      it.lot_number && it.lot_number.trim().toLowerCase() === lotKey
-    );
-    const isAllPoRec = poItemsForLot.length > 0 && poItemsForLot.every(it => it.status === 'Received' || it.status?.startsWith('Closed'));
-    const isAllIncRec = incItems.length > 0 && incItems.every(i => i.received_status === 'RECEIVED');
-    const hasAnyPoRec = poItemsForLot.some(it => it.status === 'Received' || it.status?.startsWith('Closed'));
-    const hasAnyIncRec = incItems.some(i => i.received_status === 'RECEIVED');
-    const hasAnyTransit = poItemsForLot.some(it => it.status === 'In Transit') || incItems.some(i => i.received_status === 'IN_TRANSIT');
-    const hasAnyReady = poItemsForLot.some(it => it.status === 'Ready to Ship') || incItems.some(i => i.received_status === 'READY');
-
-    let receivedStatus = 'In Transit';
-    if (isAllPoRec || isAllIncRec) {
-      receivedStatus = 'Received';
-    } else if ((hasAnyPoRec || hasAnyIncRec) && hasAnyTransit) {
-      receivedStatus = 'Partially Received';
-    } else if (hasAnyPoRec || hasAnyIncRec) {
-      receivedStatus = 'Received';
-    } else if (hasAnyTransit) {
-      receivedStatus = 'In Transit';
-    } else if (hasAnyReady) {
-      receivedStatus = 'Ready to Ship';
-    } else if (lot.available_qty > 0) {
-      receivedStatus = 'Received';
-    } else {
-      receivedStatus = 'In Transit';
-    }
+    const receivedStatus = meta?.receivedStatus || 'In Transit';
 
     return {
       make: inc?.make || po?.origin || (po as any)?.origin_make_name || 'Standard',
@@ -733,9 +750,11 @@ function LotsContent() {
             className="py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 focus:ring-2 focus:ring-blue-500/20"
           >
             <option value="ALL">All Statuses</option>
+            <option value="IN_TRANSIT">In Transit ({lotStageCounts.inTransit})</option>
+            <option value="READY">Ready ({lotStageCounts.ready})</option>
+            <option value="RECEIVED">Received ({lotStageCounts.received})</option>
             <option value="IN_STOCK">In Stock (&gt; 0 KG)</option>
             <option value="DEPLETED">Depleted (0 KG)</option>
-            <option value="LOW_STOCK">Low Stock</option>
           </select>
 
           {/* Arriving Date Filter */}

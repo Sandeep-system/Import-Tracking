@@ -92,6 +92,20 @@ export interface LotShipmentGroup {
   status: ShipmentStage;
 }
 
+function compareLotNumbers(aRaw: string, bRaw: string, dir: 'desc' | 'asc'): number {
+  const lotA = (aRaw || '').trim();
+  const lotB = (bRaw || '').trim();
+  const numA = parseFloat(lotA);
+  const numB = parseFloat(lotB);
+  let diff = 0;
+  if (!isNaN(numA) && !isNaN(numB) && String(numA) === lotA && String(numB) === lotB) {
+    diff = numB - numA;
+  } else {
+    diff = lotB.localeCompare(lotA, undefined, { numeric: true, sensitivity: 'base' });
+  }
+  return dir === 'desc' ? diff : -diff;
+}
+
 function ShipmentsContent() {
   const { isViewer } = useAuth();
   const searchParams = useSearchParams();
@@ -117,6 +131,7 @@ function ShipmentsContent() {
   const [selectedCustomer, setSelectedCustomer] = useState('ALL');
   const [selectedTerms, setSelectedTerms] = useState('ALL');
   const [selectedShipmentStatus, setSelectedShipmentStatus] = useState<string>('ALL');
+  const [lotSortDir, setLotSortDir] = useState<'desc' | 'asc'>('desc');
 
   // Tab 1: Expanded Lots State
   const [expandedShipmentLots, setExpandedShipmentLots] = useState<string[]>([]);
@@ -553,8 +568,8 @@ function ShipmentsContent() {
         }
       }
       return true;
-    });
-  }, [allGroupedShipments, selectedShipmentStatus, selectedPort, selectedSupplier, selectedCustomer, selectedTerms, search]);
+    }).sort((a, b) => compareLotNumbers(a.lot_number, b.lot_number, lotSortDir));
+  }, [allGroupedShipments, selectedShipmentStatus, selectedPort, selectedSupplier, selectedCustomer, selectedTerms, search, lotSortDir]);
 
   // Flattened filtered items for counts and exports
   const filteredShipments = useMemo(() => {
@@ -602,8 +617,11 @@ function ShipmentsContent() {
       return new Date(a.dateStr).getTime() - new Date(b.dateStr).getTime();
     });
 
+    for (const entry of entries) {
+      entry.lots.sort((a, b) => compareLotNumbers(a.lot_number, b.lot_number, lotSortDir));
+    }
     return entries;
-  }, [allGroupedShipments]);
+  }, [allGroupedShipments, lotSortDir]);
 
   // Overall arrivals statistics for KPI cards & pill counts
   const arrivalsStats = useMemo(() => {
@@ -882,6 +900,20 @@ function ShipmentsContent() {
     );
   };
 
+  const renderSortableLotHeader = (className: string = 'table-header') => (
+    <th
+      className={cn(className, 'cursor-pointer select-none hover:bg-slate-100 transition-colors')}
+      onClick={() => setLotSortDir(d => d === 'desc' ? 'asc' : 'desc')}
+      title={lotSortDir === 'desc' ? 'Sorted Highest to Lowest (click for Lowest to Highest)' : 'Sorted Lowest to Highest (click for Highest to Lowest)'}
+    >
+      <div className="flex items-center gap-1.5">
+        <span>Lot Number</span>
+        <span className="text-[10px] text-blue-700 bg-blue-50 font-bold px-1.5 py-0.5 rounded border border-blue-200 whitespace-nowrap">
+          {lotSortDir === 'desc' ? '↓ High-Low' : '↑ Low-High'}
+        </span>
+      </div>
+    </th>
+  );
 
   // Compute all individual lots across active POs for Lot-Wise Shipment Tracking
   const allPoLots = useMemo(() => {
@@ -980,8 +1012,8 @@ function ShipmentsContent() {
         }
       }
       return true;
-    });
-  }, [allPoLots, ordersStatusFilter, ordersSearch]);
+    }).sort((a, b) => compareLotNumbers(a.lotNumber, b.lotNumber, lotSortDir));
+  }, [allPoLots, ordersStatusFilter, ordersSearch, lotSortDir]);
 
   const poLotStats = useMemo(() => {
     const total = allPoLots.length;
@@ -1582,7 +1614,7 @@ function ShipmentsContent() {
                 <thead className="sticky top-0 z-10 bg-slate-50">
                   <tr>
                     <th className="table-header w-10 text-center"></th>
-                    <th className="table-header">Lot Number</th>
+                    {renderSortableLotHeader()}
                     <th className="table-header">Customer</th>
                     <th className="table-header">Linked PO</th>
                     <th className="table-header">Supplier / Mill</th>
@@ -2256,7 +2288,7 @@ function ShipmentsContent() {
                           <table className="w-full text-left border-collapse text-xs">
                             <thead>
                               <tr className="bg-slate-50 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
-                                <th className="py-2.5 px-4">Lot Number</th>
+                                {renderSortableLotHeader('py-2.5 px-4')}
                                 <th className="py-2.5 px-3">Linked PO</th>
                                 <th className="py-2.5 px-3">Supplier / Mill</th>
                                 <th className="py-2.5 px-3 text-center">Status</th>
@@ -2514,7 +2546,7 @@ function ShipmentsContent() {
               <table className="w-full text-left border-separate border-spacing-0 text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50">
                   <tr>
-                    <th className="table-header">Lot Number</th>
+                    {renderSortableLotHeader()}
                     <th className="table-header">PO Number</th>
                     <th className="table-header">Supplier</th>
                     <th className="table-header text-center">Status</th>
@@ -2781,7 +2813,7 @@ function ShipmentsContent() {
                   <thead className="sticky top-0 z-10 bg-slate-100 shadow-2xs">
                     <tr>
                       <th className="table-header">Customer</th>
-                      <th className="table-header">Lot Number</th>
+                      {renderSortableLotHeader()}
                       <th className="table-header">Linked PO</th>
                       <th className="table-header">Supplier / Make</th>
                       <th className="table-header">Grade & Spec</th>
@@ -3040,7 +3072,7 @@ function ShipmentsContent() {
                 <table className="w-full text-left border-separate border-spacing-0 text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50">
                     <tr>
-                      <th className="table-header">Lot Number</th>
+                      {renderSortableLotHeader()}
                       <th className="table-header">PO Number</th>
                       <th className="table-header">Supplier</th>
                       <th className="table-header text-center">Status</th>

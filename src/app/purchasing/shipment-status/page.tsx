@@ -12,7 +12,6 @@ import {
   ExternalLink, 
   Ship, 
   Clock, 
-  Box, 
   Building2, 
   Info
 } from 'lucide-react';
@@ -121,16 +120,40 @@ interface ActiveLotRow {
   place_of_delivery: string;
   forwarder: string;
   sims: string;
-  status: 'Open' | 'Ready to Ship' | 'In Transit';
+  pieces_display?: string;
+  status: 'Ready to Ship' | 'In Transit';
   origin_country?: string;
   linked_pos: string[];
   item_count: number;
 }
 
+function formatPiecesDisplay(items: { pieces?: number | string | null }[]): string | undefined {
+  const parts: string[] = [];
+  let numericSum = 0;
+  for (const it of items) {
+    const raw = it.pieces;
+    if (raw === undefined || raw === null || raw === '') continue;
+    if (typeof raw === 'number') {
+      if (raw > 0) numericSum += raw;
+    } else {
+      const s = String(raw).trim();
+      if (!s) continue;
+      const n = Number(s);
+      if (!isNaN(n) && s === String(n)) {
+        if (n > 0) numericSum += n;
+      } else {
+        parts.push(s.replace(/^(\d+)([a-zA-Z]+)$/, '$1 $2'));
+      }
+    }
+  }
+  if (numericSum > 0) parts.push(`${numericSum.toLocaleString()} pcs`);
+  return parts.length > 0 ? parts.join(', ') : undefined;
+}
+
 function ShipmentStatusContent() {
   const [dataVersion, setDataVersion] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
-  const [stageFilter, setStageFilter] = useState<'ALL' | 'IN_TRANSIT' | 'READY' | 'OPEN'>('ALL');
+  const [stageFilter, setStageFilter] = useState<'ALL' | 'IN_TRANSIT' | 'READY'>('ALL');
 
   // Live Exchange Rates
   const [rates, setRates] = useState<ExchangeRates>(DEFAULT_RATES);
@@ -206,10 +229,13 @@ function ShipmentStatusContent() {
         container_type?: string | null;
         container_count?: number | null;
         customs_duty_pct?: number | null;
+        pieces?: number | string | null;
         origin_country?: string | null;
-        status: 'Open' | 'Ready to Ship' | 'In Transit';
+        status: 'Ready to Ship' | 'In Transit';
       }[];
     }>();
+
+    const incomingLotKeys = new Set<string>();
 
     // 1. Ingest from Incoming Stock
     for (const inc of rawIncoming) {
@@ -224,13 +250,14 @@ function ShipmentStatusContent() {
         i.receipts?.some(r => r.lot_number?.trim().toLowerCase() === key)
       ) || (matchedPo?.items?.length === 1 ? matchedPo.items[0] : null);
 
-      let status: 'Open' | 'Ready to Ship' | 'In Transit' = 'In Transit';
+      let status: 'Ready to Ship' | 'In Transit' = 'In Transit';
       if (inc.received_status === 'READY') {
         status = 'Ready to Ship';
       } else if (inc.received_status === 'IN_TRANSIT') {
         status = 'In Transit';
       }
 
+      incomingLotKeys.add(key);
       if (!map.has(key)) {
         map.set(key, { lot_number: lotNo, items: [] });
       }
@@ -255,30 +282,33 @@ function ShipmentStatusContent() {
         invoice_amount: inc.invoice_amount ?? matchedItem?.invoice_amount ?? null,
         container_type: inc.container_type || matchedItem?.container_type || null,
         container_count: inc.container_count ?? matchedItem?.container_count ?? null,
+        pieces: inc.pieces ?? matchedItem?.pieces ?? null,
         customs_duty_pct: inc.customs_duty_pct ?? matchedItem?.customs_duty_pct ?? null,
         origin_country: inc.make || matchedPo?.origin || matchedPo?.origin_make_name || null,
         status: status
       });
     }
 
-    // 2. Ingest from Active PO items (that have lot assigned but not yet in incomingStock)
+    // 2. Ingest from Active PO items (Ready to Ship / In Transit only, when lot is not already in incomingStock)
     for (const po of activePOs) {
       if (!po.items) continue;
       for (const item of po.items) {
-        if (item.status === 'Received' || item.status === 'Closed — Fully Received') continue;
+        if (item.status !== 'Ready to Ship' && item.status !== 'In Transit') continue;
         const lotNo = (item.lot_number || item.receipts?.[0]?.lot_number || '').trim();
         if (!lotNo) continue;
         const key = lotNo.toLowerCase();
 
-        // Check if already captured from incomingStock
-        const group = map.get(key);
-        if (group && group.items.some(it => it.po_number === po.po_number)) {
+        // Prevent double-counting multi-PO consolidated lots already captured in incomingStock
+        if (incomingLotKeys.has(key)) {
           continue;
         }
 
-        let status: 'Open' | 'Ready to Ship' | 'In Transit' = 'Open';
-        if (item.status === 'In Transit') status = 'In Transit';
-        else if (item.status === 'Ready to Ship') status = 'Ready to Ship';
+        const status: 'Ready to Ship' | 'In Transit' = item.status === 'In Transit' ? 'In Transit' : 'Ready to Ship';
+
+        const lotReceipts = (item.receipts || []).filter(r => r.lot_number?.trim().toLowerCase() === key);
+        const itemWeight = lotReceipts.length > 0
+          ? lotReceipts.reduce((s, r) => s + (Number(r.received_quantity) || 0), 0)
+          : Number(item.ready_quantity || item.received_quantity || item.ordered_quantity || 0);
 
         if (!map.has(key)) {
           map.set(key, { lot_number: lotNo, items: [] });
@@ -290,7 +320,7 @@ function ShipmentStatusContent() {
           supplier: po.supplier_name || 'Unknown Supplier',
           consignee: po.customer_name || 'SE',
           grade: item.grade_code,
-          weight: Number(item.ready_quantity || item.received_quantity || item.ordered_quantity || 0),
+          weight: itemWeight,
           etd: item.date_of_shipment || null,
           eta: item.eta_seaport || po.expected_delivery_date || null,
           pt: item.payment_terms || po.payment_terms || 'DP at sight',
@@ -304,6 +334,7 @@ function ShipmentStatusContent() {
           invoice_amount: item.invoice_amount ?? null,
           container_type: item.container_type || null,
           container_count: item.container_count ?? null,
+          pieces: item.pieces ?? null,
           customs_duty_pct: item.customs_duty_pct ?? null,
           origin_country: po.origin || po.origin_make_name || null,
           status: status
@@ -358,13 +389,11 @@ function ShipmentStatusContent() {
       const containerType = group.items.find(i => i.container_type)?.container_type || '20ft';
       const containerCount = group.items.reduce((max, i) => Math.max(max, i.container_count || 1), 1);
 
-      // Status
-      let lotStatus: 'Open' | 'Ready to Ship' | 'In Transit' = 'Open';
-      if (group.items.some(i => i.status === 'In Transit')) {
-        lotStatus = 'In Transit';
-      } else if (group.items.some(i => i.status === 'Ready to Ship')) {
-        lotStatus = 'Ready to Ship';
-      }
+      // Status (Ready to Ship / In Transit only)
+      const lotStatus: 'Ready to Ship' | 'In Transit' = group.items.some(i => i.status === 'In Transit')
+        ? 'In Transit'
+        : 'Ready to Ship';
+      const piecesDisplay = totalWeightKg === 0 ? formatPiecesDisplay(group.items) : undefined;
 
       rows.push({
         key,
@@ -377,6 +406,7 @@ function ShipmentStatusContent() {
         eta: first.eta || '',
         weight_kg: totalWeightKg,
         weight_mt: totalWeightMt,
+        pieces_display: piecesDisplay,
         container_type: containerType,
         container_count: containerCount,
         currency,
@@ -412,7 +442,6 @@ function ShipmentStatusContent() {
       // Stage Filter
       if (stageFilter === 'IN_TRANSIT' && row.status !== 'In Transit') return false;
       if (stageFilter === 'READY' && row.status !== 'Ready to Ship') return false;
-      if (stageFilter === 'OPEN' && row.status !== 'Open') return false;
 
       // Search Query
       if (!searchQuery.trim()) return true;
@@ -462,6 +491,7 @@ function ShipmentStatusContent() {
       'ETA': r.eta ? formatDate(r.eta) : '—',
       'Qty (MT)': Number(r.weight_mt.toFixed(3)),
       'Qty (KG)': Math.round(r.weight_kg),
+      'Pcs / Sets': r.pieces_display || '—',
       'Cntr': r.container_type,
       'no. of container': r.container_count,
       'currency': r.currency,
@@ -537,21 +567,11 @@ function ShipmentStatusContent() {
       </div>
 
       {/* KPI Summary Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Active Lots</span>
           <span className="text-2xl font-bold text-slate-900 mt-1 block">{summaryMetrics.count}</span>
-          <span className="text-[11px] text-slate-500">Unreceived cargo</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Cargo Qty</span>
-          <span className="text-2xl font-bold text-blue-700 mt-1 block font-mono">
-            {summaryMetrics.totalWeightMt.toFixed(2)} <span className="text-xs font-semibold text-slate-500">MT</span>
-          </span>
-          <span className="text-[11px] text-slate-500 font-mono">
-            {Math.round(summaryMetrics.totalWeightKg).toLocaleString()} KG
-          </span>
+          <span className="text-[11px] text-slate-500">Ready &amp; In Transit cargo</span>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200/80 shadow-2xs">
@@ -627,19 +647,7 @@ function ShipmentStatusContent() {
             <Clock className="h-3 w-3" />
             <span>Ready to Ship ({allActiveLots.filter(l => l.status === 'Ready to Ship').length})</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setStageFilter('OPEN')}
-            className={cn(
-              "px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 flex items-center gap-1",
-              stageFilter === 'OPEN'
-                ? "bg-slate-700 text-white shadow-xs"
-                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-            )}
-          >
-            <Box className="h-3 w-3" />
-            <span>Open ({allActiveLots.filter(l => l.status === 'Open').length})</span>
-          </button>
+
         </div>
 
         {/* Search Input */}
@@ -845,26 +853,40 @@ function ShipmentStatusContent() {
 
                       {/* 7. ETA */}
                       <td className="py-2.5 px-3 border-r border-b border-slate-100">
-                        {r.eta ? (
-                          <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5">
+                          {r.eta ? (
                             <span className="font-semibold text-slate-900">{formatDate(r.eta)}</span>
-                            {r.status === 'In Transit' && (
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
-                                In Transit
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                          {r.status === 'In Transit' ? (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
+                              In Transit
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800">
+                              Ready to Ship
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       {/* 8. Qty */}
                       <td className="py-2.5 px-3 text-right font-mono font-bold text-blue-700 border-r border-b border-slate-100">
-                        {r.weight_mt.toFixed(3)} MT
-                        <span className="block text-[10px] text-slate-400 font-normal">
-                          {Math.round(r.weight_kg).toLocaleString()} KG
-                        </span>
+                        {r.weight_kg > 0 ? (
+                          <>
+                            {r.weight_mt.toFixed(3)} MT
+                            <span className="block text-[10px] text-slate-400 font-normal">
+                              {Math.round(r.weight_kg).toLocaleString()} KG
+                            </span>
+                          </>
+                        ) : r.pieces_display ? (
+                          <span className="px-2 py-0.5 rounded bg-violet-50 text-violet-800 border border-violet-200 text-[11px] font-bold">
+                            {r.pieces_display}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 font-normal">—</span>
+                        )}
                       </td>
 
                       {/* 9. Cntr (Container Type) */}
@@ -963,9 +985,9 @@ function ShipmentStatusContent() {
                     Summary ({filteredRows.length} Active Lots):
                   </td>
 
-                  {/* Column 8: Qty */}
-                  <td className="!bg-slate-900 !text-blue-300 py-3 px-3 text-right font-mono border-r border-t-2 border-slate-800">
-                    {summaryMetrics.totalWeightMt.toFixed(3)} MT
+                  {/* Column 8: Qty (hidden total quantity per active tracking preference) */}
+                  <td className="!bg-slate-900 !text-slate-400 py-3 px-3 text-right font-mono border-r border-t-2 border-slate-800">
+                    —
                   </td>
 
                   {/* Columns 9-11: Cntr, Count, Currency */}
