@@ -967,8 +967,8 @@ function ShipmentStatusContent() {
                             className={cn(
                               'inline-flex items-center justify-center gap-1 rounded-full transition-all cursor-pointer',
                               r.duty_paid
-                                ? 'px-2.5 py-0.5 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 font-bold text-[11px] shadow-xs'
-                                : 'w-full min-h-[26px] border border-dashed border-transparent hover:border-emerald-300 hover:bg-emerald-50/70 opacity-0 hover:opacity-100 focus-visible:opacity-100 text-[10px] font-semibold text-emerald-700'
+                                ? 'px-2.5 py-0.5 bg-emerald-100 text-emerald-800 hover:bg-emerald-200 font-bold text-[11px] shadow-sm whitespace-nowrap'
+                                : 'px-2.5 py-0.5 border border-dashed border-slate-300 bg-slate-50/80 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-700 text-[10px] font-semibold text-slate-600 whitespace-nowrap'
                             )}
                           >
                             {r.duty_paid ? (
