@@ -241,16 +241,24 @@ const STANDARD_ORIGINS = [
 
   const customerOptions = useMemo(() => {
     const map = new Map<string, string>();
-    for (const c of customers) {
-      const name = (c.customer_name || '').trim();
-      if (name && !map.has(name.toLowerCase())) map.set(name.toLowerCase(), name);
-    }
     for (const po of allUnfilteredPOs) {
       const name = (po.customer_name || '').trim();
-      if (name && !map.has(name.toLowerCase())) map.set(name.toLowerCase(), name);
+      if (!name) continue;
+      const key = name.toLowerCase().replace(/\s+/g, '');
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, name);
+      } else {
+        // Prefer spaced / mixed-case label (e.g. "SE (VJ)" over "SE(VJ)", "Cancel" over "CANCEL")
+        const existingIsAllCaps = existing === existing.toUpperCase() && existing !== existing.toLowerCase();
+        const currentIsAllCaps = name === name.toUpperCase() && name !== name.toLowerCase();
+        if ((existingIsAllCaps && !currentIsAllCaps) || (name.includes(' ') && !existing.includes(' '))) {
+          map.set(key, name);
+        }
+      }
     }
     return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
-  }, [customers, allUnfilteredPOs]);
+  }, [allUnfilteredPOs]);
 
   const originOptions = useMemo(() => {
     const map = new Map<string, string>();

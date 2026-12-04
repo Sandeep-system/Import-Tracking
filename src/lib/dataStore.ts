@@ -474,8 +474,8 @@ class Store {
         }
       }
       if (filter.customer && filter.customer !== 'all') {
-        const custKey = filter.customer.toLowerCase().trim();
-        list = list.filter(po => (po.customer_name || '').toLowerCase().trim() === custKey);
+        const custKey = filter.customer.toLowerCase().replace(/\s+/g, '');
+        list = list.filter(po => (po.customer_name || '').toLowerCase().replace(/\s+/g, '') === custKey);
       }
       if (filter.origin && filter.origin !== 'all') {
         const originKey = filter.origin.toLowerCase().trim();
