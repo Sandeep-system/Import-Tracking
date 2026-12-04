@@ -433,7 +433,7 @@ class Store {
   }
 
   // --- Purchase Orders ---
-  public getPurchaseOrders(filter?: { status?: string; supplier?: string; search?: string; overdueOnly?: boolean }) {
+  public getPurchaseOrders(filter?: { status?: string; supplier?: string; customer?: string; origin?: string; search?: string; overdueOnly?: boolean }) {
     // Ensure all POs in state are strictly deduplicated by both ID and PO number
     const seenIds = new Set<string>();
     const seenPoNumbers = new Set<string>();
@@ -472,6 +472,14 @@ class Store {
             return poSup.includes(supKey);
           });
         }
+      }
+      if (filter.customer && filter.customer !== 'all') {
+        const custKey = filter.customer.toLowerCase().trim();
+        list = list.filter(po => (po.customer_name || '').toLowerCase().trim() === custKey);
+      }
+      if (filter.origin && filter.origin !== 'all') {
+        const originKey = filter.origin.toLowerCase().trim();
+        list = list.filter(po => (po.origin || po.origin_make_name || '').toLowerCase().trim() === originKey);
       }
       if (filter.overdueOnly) {
         list = list.filter(po => po.is_overdue);

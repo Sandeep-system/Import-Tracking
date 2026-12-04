@@ -36,6 +36,8 @@ function PurchaseOrdersContent() {
   const [statusFilter, setStatusFilter] = useState('all');
   const initialSupplier = searchParams.get('supplier') || 'all';
   const [supplierFilter, setSupplierFilter] = useState(initialSupplier);
+  const [customerFilter, setCustomerFilter] = useState('all');
+  const [originFilter, setOriginFilter] = useState('all');
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [sortBy, setSortBy] = useState<'date' | 'po' | 'pending'>('po');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -235,9 +237,35 @@ const STANDARD_ORIGINS = [
 
   const suppliers = dataStore.getSuppliers();
   const customers = dataStore.getCustomers();
+  const allUnfilteredPOs = dataStore.getPurchaseOrders();
+
+  const customerOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of customers) {
+      const name = (c.customer_name || '').trim();
+      if (name && !map.has(name.toLowerCase())) map.set(name.toLowerCase(), name);
+    }
+    for (const po of allUnfilteredPOs) {
+      const name = (po.customer_name || '').trim();
+      if (name && !map.has(name.toLowerCase())) map.set(name.toLowerCase(), name);
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [customers, allUnfilteredPOs]);
+
+  const originOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const po of allUnfilteredPOs) {
+      const orig = (po.origin || po.origin_make_name || '').trim();
+      if (orig && !map.has(orig.toLowerCase())) map.set(orig.toLowerCase(), orig);
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [allUnfilteredPOs]);
+
   const allPOs = dataStore.getPurchaseOrders({
     status: statusFilter,
     supplier: supplierFilter,
+    customer: customerFilter,
+    origin: originFilter,
     search,
     overdueOnly
   });
@@ -508,6 +536,70 @@ const STANDARD_ORIGINS = [
                 }}
                 className="ml-1 text-slate-400 hover:text-slate-700 p-0.5"
                 title="Clear supplier filter"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
+
+          {/* Customer Filter */}
+          <select
+            value={customerFilter}
+            onChange={(e) => {
+              setCustomerFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 max-w-[200px]"
+          >
+            <option value="all">All Customers</option>
+            {customerOptions.map((cust) => (
+              <option key={cust} value={cust}>{cust}</option>
+            ))}
+          </select>
+
+          {customerFilter !== 'all' && (
+            <div className="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs font-medium animate-in fade-in duration-150">
+              <span>Customer: <strong>{customerFilter}</strong></span>
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomerFilter('all');
+                  setCurrentPage(1);
+                }}
+                className="ml-1 text-slate-400 hover:text-slate-700 p-0.5"
+                title="Clear customer filter"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
+
+          {/* Origin Filter */}
+          <select
+            value={originFilter}
+            onChange={(e) => {
+              setOriginFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 max-w-[180px]"
+          >
+            <option value="all">All Origins</option>
+            {originOptions.map((orig) => (
+              <option key={orig} value={orig}>{orig}</option>
+            ))}
+          </select>
+
+          {originFilter !== 'all' && (
+            <div className="flex items-center gap-1.5 px-2.5 py-1 bg-indigo-50 border border-indigo-200 rounded-lg text-indigo-800 text-xs font-medium animate-in fade-in duration-150">
+              <span>Origin: <strong>{originFilter}</strong></span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOriginFilter('all');
+                  setCurrentPage(1);
+                }}
+                className="ml-1 text-slate-400 hover:text-slate-700 p-0.5"
+                title="Clear origin filter"
               >
                 <X className="h-3 w-3" />
               </button>
