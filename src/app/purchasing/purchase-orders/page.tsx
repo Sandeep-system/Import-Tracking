@@ -236,6 +236,11 @@ const STANDARD_ORIGINS = [
   }, []);
 
   const suppliers = dataStore.getSuppliers();
+  const sortedSuppliers = useMemo(() => {
+    return [...suppliers].sort((a, b) =>
+      (a.supplier_name || '').trim().localeCompare((b.supplier_name || '').trim(), undefined, { sensitivity: 'base' })
+    );
+  }, [suppliers]);
   const customers = dataStore.getCustomers();
   const allUnfilteredPOs = dataStore.getPurchaseOrders();
 
@@ -524,10 +529,10 @@ const STANDARD_ORIGINS = [
             className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-700 max-w-[200px]"
           >
             <option value="all">All Suppliers</option>
-            {supplierFilter !== 'all' && !suppliers.some(s => s.supplier_name.toLowerCase() === supplierFilter.toLowerCase()) && (
+            {supplierFilter !== 'all' && !sortedSuppliers.some(s => s.supplier_name.toLowerCase() === supplierFilter.toLowerCase()) && (
               <option value={supplierFilter}>{supplierFilter}</option>
             )}
-            {suppliers.map((s, idx) => (
+            {sortedSuppliers.map((s, idx) => (
               <option key={`${s.id || s.supplier_name}-${idx}`} value={s.supplier_name}>{s.supplier_name}</option>
             ))}
           </select>
