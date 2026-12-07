@@ -839,6 +839,7 @@ class Store {
       if (item.payment_terms !== undefined) incomingItem.payment_terms = item.payment_terms;
       if (item.date_of_shipment !== undefined) incomingItem.date_of_shipment = item.date_of_shipment;
       if (item.eta_seaport !== undefined) incomingItem.eta_seaport = item.eta_seaport;
+      if (updates.purchase_price !== undefined) incomingItem.price = item.purchase_price;
     }
 
     this.addAuditLog(
@@ -1577,6 +1578,7 @@ class Store {
     lotNumber?: string;
     supplierInvoice?: string;
     supplierInvoiceDate?: string;
+    itemPrices?: Record<string, number>;
   }): { updatedCount: number } {
     const po = this.state.purchaseOrders.find(
       p => p.id === params.poIdOrNumber || p.po_number === params.poIdOrNumber
@@ -1592,8 +1594,29 @@ class Store {
       const item = po.items?.find(i => i.id === itemId);
       if (!item) continue;
 
+      let itemChanged = false;
+
       if (lotNo) {
         item.lot_number = lotNo;
+        itemChanged = true;
+      }
+
+      if (params.itemPrices && params.itemPrices[itemId] !== undefined) {
+        const newPrice = Number(params.itemPrices[itemId]);
+        if (!isNaN(newPrice) && newPrice >= 0) {
+          item.purchase_price = newPrice;
+          itemChanged = true;
+          if (this.state.incomingStock) {
+            for (const inc of this.state.incomingStock) {
+              if (
+                inc.linked_po_number === po.po_number &&
+                (inc.id.includes(item.id) || (item.lot_number && inc.lot_number === item.lot_number))
+              ) {
+                inc.price = newPrice;
+              }
+            }
+          }
+        }
       }
 
       if (item.receipts) {
@@ -1614,7 +1637,9 @@ class Store {
               globalRec.receipt_date = invoiceDate;
             }
           }
-          updatedCount++;
+          if (lotNo || invoiceNo || invoiceDate) {
+            itemChanged = true;
+          }
         }
       }
 
@@ -1626,14 +1651,19 @@ class Store {
           }
         }
       }
+
+      if (itemChanged) {
+        updatedCount++;
+      }
     }
 
     if (updatedCount > 0) {
+      this.recomputePOAggregates(po);
       this.addAuditLog(
         'RECEIPT_UPDATE',
         'purchase_orders',
         po.id,
-        `Bulk updated Lot/Invoice for ${params.itemIds.length} items under PO ${po.po_number}`
+        `Bulk updated ${updatedCount} item(s) under PO ${po.po_number}`
       );
       this.save();
     }

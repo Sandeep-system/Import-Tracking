@@ -239,6 +239,7 @@ const STANDARD_ORIGINS = [
   const [bulkMode, setBulkMode] = useState<'READY' | 'SHIP' | 'RECEIVE' | 'UPDATE'>('READY');
   const [bulkItemQuantities, setBulkItemQuantities] = useState<Record<string, number>>({});
   const [bulkItemPieces, setBulkItemPieces] = useState<Record<string, number>>({});
+  const [bulkItemPrices, setBulkItemPrices] = useState<Record<string, string>>({});
   const [bulkItemHeatNos, setBulkItemHeatNos] = useState<Record<string, string>>({});
   const [bulkItemSims, setBulkItemSims] = useState<Record<string, string>>({});
   const [bulkItemHsnCodes, setBulkItemHsnCodes] = useState<Record<string, string>>({});
@@ -473,9 +474,10 @@ const STANDARD_ORIGINS = [
       invoiceAmount: amountToUse,
     };
 
-    // Auto-fill item quantities, pieces, item-wise heat numbers, sims, and hsn codes
+    // Auto-fill item quantities, pieces, prices, item-wise heat numbers, sims, and hsn codes
     const qtys: Record<string, number> = {};
     const pcs: Record<string, number> = {};
+    const itemPrices: Record<string, string> = {};
     const itemHeatNos: Record<string, string> = {};
     const itemSims: Record<string, string> = {};
     const itemHsnCodes: Record<string, string> = {};
@@ -486,6 +488,7 @@ const STANDARD_ORIGINS = [
         const fillQty = (it.actionable_pending_qty ?? it.balance_quantity ?? effectiveOrd);
         qtys[itemId] = fillQty > 0 ? fillQty : (effectiveOrd || 0);
         pcs[itemId] = Number(it.pieces) || 1;
+        itemPrices[itemId] = it.purchase_price && Number(it.purchase_price) > 0 ? String(it.purchase_price) : '';
         itemHeatNos[itemId] = it.heat_no || heatToUse || '';
         itemSims[itemId] = it.sims || simsToUse || 'Not Required';
         itemHsnCodes[itemId] = it.hsn_code || hsnToUse || '';
@@ -493,6 +496,7 @@ const STANDARD_ORIGINS = [
     }
     setBulkItemQuantities(qtys);
     setBulkItemPieces(pcs);
+    setBulkItemPrices(itemPrices);
     setBulkItemHeatNos(itemHeatNos);
     setBulkItemSims(itemSims);
     setBulkItemHsnCodes(itemHsnCodes);
@@ -506,7 +510,7 @@ const STANDARD_ORIGINS = [
     if (!po) return;
     setBulkError(null);
 
-    if (bulkMode === 'READY' || bulkMode === 'UPDATE') {
+    if (bulkMode === 'READY') {
       if (!bulkLotNumber.trim()) {
         setBulkError('Please enter a Lot Number.');
         return;
@@ -613,12 +617,23 @@ const STANDARD_ORIGINS = [
           });
         }
       } else {
+        const parsedPrices: Record<string, number> = {};
+        for (const itemId of selectedItemIds) {
+          const raw = bulkItemPrices[itemId];
+          if (raw !== undefined && raw.trim() !== '') {
+            const p = parseFloat(raw);
+            if (!isNaN(p) && p >= 0) {
+              parsedPrices[itemId] = p;
+            }
+          }
+        }
         dataStore.updateBulkItemReceipts({
           poIdOrNumber: po.id,
           itemIds: selectedItemIds,
-          lotNumber: bulkLotNumber.trim(),
-          supplierInvoice: bulkInvoiceNumber.trim(),
-          supplierInvoiceDate: bulkInvoiceDate
+          lotNumber: bulkLotNumber.trim() || undefined,
+          supplierInvoice: bulkInvoiceNumber.trim() || undefined,
+          supplierInvoiceDate: bulkInvoiceNumber.trim() ? bulkInvoiceDate : undefined,
+          itemPrices: Object.keys(parsedPrices).length > 0 ? parsedPrices : undefined,
         });
       }
 
@@ -3084,7 +3099,9 @@ const STANDARD_ORIGINS = [
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-50/70 p-4 rounded-xl border border-slate-200">
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="font-semibold text-slate-700">Lot Number *</label>
+                      <label className="font-semibold text-slate-700">
+                        Lot Number {bulkMode === 'READY' ? '*' : '(Optional)'}
+                      </label>
                       <button
                         type="button"
                         onClick={() => {
@@ -3099,7 +3116,7 @@ const STANDARD_ORIGINS = [
                     </div>
                     <input
                       type="text"
-                      required
+                      required={bulkMode === 'READY'}
                       value={bulkLotNumber}
                       onChange={(e) => {
                         setBulkLotNumber(e.target.value);
@@ -3586,6 +3603,11 @@ const STANDARD_ORIGINS = [
                           <th className="py-2 px-3 font-semibold text-slate-600 text-center">Status</th>
                           <th className="py-2 px-3 font-semibold text-slate-600 text-right">Ordered</th>
                           <th className="py-2 px-3 font-semibold text-slate-600 text-right">Pieces (pc)</th>
+                          {bulkMode === 'UPDATE' && (
+                            <th className="py-2 px-3 font-semibold text-slate-600 text-right">
+                              Price ({po.currency || 'USD'}/MT)
+                            </th>
+                          )}
                           <th className="py-2 px-3 font-semibold text-slate-600 text-right">
                             {bulkMode === 'READY' ? 'Ready Qty (KG)' : bulkMode === 'RECEIVE' ? 'Warehouse Qty' : 'Current Qty'}
                           </th>
@@ -3690,6 +3712,22 @@ const STANDARD_ORIGINS = [
                                 </span>
                               )}
                             </td>
+                            {bulkMode === 'UPDATE' && (
+                              <td className="py-2 px-3 text-right">
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  value={bulkItemPrices[itemId] ?? ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setBulkItemPrices(prev => ({ ...prev, [itemId]: val }));
+                                  }}
+                                  placeholder="0.00"
+                                  className="w-24 p-1.5 bg-white border border-slate-300 rounded font-mono font-bold text-right text-xs focus:ring-1 focus:ring-blue-500"
+                                />
+                              </td>
+                            )}
                             <td className="py-2 px-3 text-right">
                               {bulkMode === 'READY' ? (
                                 <input
