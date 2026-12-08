@@ -2723,7 +2723,16 @@ class Store {
     // 3. Match each lot's incoming items to PO candidates
     for (const [lot, incs] of incsByLot.entries()) {
       const cands = poItemsByLot.get(lot);
-      if (!cands || cands.length === 0) continue;
+      if (!cands || cands.length === 0) {
+        // Clear any stale PO link on non-PO-created incoming items when no PO/receipt references this lot
+        for (const inc of incs) {
+          if (inc.linked_po_number && !String(inc.id || '').startsWith('inc-po-')) {
+            inc.linked_po_number = undefined;
+            inc.linked_po_id = undefined;
+          }
+        }
+        continue;
+      }
 
       const distinctPos = Array.from(new Set(cands.map(c => c.po_number)));
 
