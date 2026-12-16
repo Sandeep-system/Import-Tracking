@@ -1571,8 +1571,12 @@ const STANDARD_ORIGINS = [
                     <td className="table-cell font-medium text-slate-700">{item.section_name}</td>
                     <td className="table-cell font-mono text-slate-800">{dimStr}</td>
                     <td className="table-cell text-slate-600">
-                      <span className="font-medium text-slate-800">{item.treatment || 'Annealed'}</span>
-                      <span className="text-[10px] text-slate-500 font-medium block">{item.condition_name || 'BLACK ROLLED'}</span>
+                      <span className="font-medium text-slate-800">
+                        {item.treatment || (item.unit && item.unit !== 'KG' ? '—' : 'Annealed')}
+                      </span>
+                      {(item.condition_name || !item.unit || item.unit === 'KG') && (
+                        <span className="text-[10px] text-slate-500 font-medium block">{item.condition_name || 'BLACK ROLLED'}</span>
+                      )}
                       <div className="flex flex-wrap items-center gap-1 mt-0.5">
                         {item.lot_number && (
                           <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-mono font-bold">
@@ -1595,7 +1599,9 @@ const STANDARD_ORIGINS = [
                       {formatCurrency(item.purchase_price, item.currency)}
                     </td>
                     <td className="table-cell text-right font-semibold text-slate-800">
-                      {formatWeight(item.ordered_quantity)}
+                      {item.unit && item.unit !== 'KG' && (Number(item.ordered_quantity) || 0) === 0 && item.pieces
+                        ? String(item.pieces)
+                        : formatWeight(item.ordered_quantity)}
                     </td>
                     <td className="table-cell text-right font-bold text-emerald-600">
                       {formatWeight((item.received_quantity ?? 0) > 0 ? item.received_quantity : (item.ready_quantity || 0))}

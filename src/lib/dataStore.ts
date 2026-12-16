@@ -517,35 +517,46 @@ class Store {
 
   public createPurchaseOrder(po: Omit<Partial<PurchaseOrder>, 'items'> & { items: Partial<PurchaseOrderItem>[] }): PurchaseOrder {
     const id = `po-${po.po_number}`;
-    const newItems: PurchaseOrderItem[] = (po.items || []).map((item, idx) => ({
-      id: `item-${po.po_number}-${idx + 1}`,
-      purchase_order_id: id,
-      po_number: po.po_number!,
-      line_number: idx + 1,
-      grade_code: item.grade_code || '1.2311',
-      grade_doc: item.grade_doc,
-      section_name: item.section_name || 'Plate',
-      diameter_width: item.diameter_width,
-      thickness: item.thickness,
-      length: item.length,
-      treatment: item.treatment || 'Annealed',
-      condition_name: item.condition_name || 'BLACK ROLLED',
-      lot_number: item.lot_number || null,
-      container_no: item.container_no || null,
-      port_of_loading: item.port_of_loading || null,
-      ordered_quantity: Number(item.ordered_quantity) || 0,
-      received_quantity: 0,
-      balance_quantity: Number(item.ordered_quantity) || 0,
-      unit: item.unit || 'KG',
-      purchase_price: Number(item.purchase_price) || 0,
-      currency: po.currency || 'USD',
-      status: 'Open',
-      receipt_count: 0,
-      receipts: []
-    }));
+    const isOtherPO = po.po_category === 'Other';
+    const newItems: PurchaseOrderItem[] = (po.items || []).map((item, idx) => {
+      const itemUnit = item.unit || (isOtherPO ? 'PCS' : 'KG');
+      const isNonWeightItem = isOtherPO || (itemUnit !== 'KG' && (Number(item.ordered_quantity) || 0) === 0);
+      return {
+        id: `item-${po.po_number}-${idx + 1}`,
+        purchase_order_id: id,
+        po_number: po.po_number!,
+        line_number: idx + 1,
+        grade_code: item.grade_code || (isNonWeightItem ? 'Item' : '1.2311'),
+        grade_doc: item.grade_doc,
+        section_name: item.section_name ?? (isNonWeightItem ? 'Other' : 'Plate'),
+        diameter_width: item.diameter_width,
+        thickness: item.thickness,
+        length: item.length,
+        treatment: item.treatment ?? (isNonWeightItem ? null : 'Annealed'),
+        condition_name: item.condition_name ?? (isNonWeightItem ? null : 'BLACK ROLLED'),
+        lot_number: item.lot_number || null,
+        container_no: item.container_no || null,
+        port_of_loading: item.port_of_loading || null,
+        ordered_quantity: Number(item.ordered_quantity) || 0,
+        received_quantity: 0,
+        balance_quantity: Number(item.ordered_quantity) || 0,
+        pieces: item.pieces ?? null,
+        unit: itemUnit,
+        purchase_price: Number(item.purchase_price) || 0,
+        currency: po.currency || 'USD',
+        status: 'Open',
+        receipt_count: 0,
+        receipts: []
+      };
+    });
 
     const totalOrd = newItems.reduce((acc, i) => acc + i.ordered_quantity, 0);
-    const totalVal = newItems.reduce((acc, i) => acc + (i.ordered_quantity * i.purchase_price), 0);
+    const totalVal = newItems.reduce((acc, i) => {
+      const qtyForVal = (i.unit !== 'KG' && i.ordered_quantity === 0)
+        ? (parseFloat(String(i.pieces || 0)) || 0)
+        : i.ordered_quantity;
+      return acc + (qtyForVal * i.purchase_price);
+    }, 0);
 
     const newPO: PurchaseOrder = {
       id,
@@ -569,6 +580,7 @@ class Store {
       expected_delivery_date: po.expected_delivery_date,
       remarks: po.remarks,
       status: 'Open',
+      po_category: po.po_category || 'Steel',
       is_closed: false,
       total_items: newItems.length,
       total_ordered_qty: totalOrd,

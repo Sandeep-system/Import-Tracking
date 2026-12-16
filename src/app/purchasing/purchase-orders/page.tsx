@@ -103,6 +103,7 @@ const STANDARD_ORIGINS = [
 
   // New PO Modal state
   const [isNewPoOpen, setIsNewPoOpen] = useState(false);
+  const [newPoCategory, setNewPoCategory] = useState<'Steel' | 'Other'>('Steel');
   const [newPoNumber, setNewPoNumber] = useState('');
   const [newPoDate, setNewPoDate] = useState(new Date().toISOString().split('T')[0]);
   const [newSupplierName, setNewSupplierName] = useState('');
@@ -141,6 +142,8 @@ const STANDARD_ORIGINS = [
     condition_name: string;
     lot_number: string;
     ordered_quantity: string;
+    pieces_qty: string;
+    unit: 'PCS' | 'SET' | 'QTY';
     purchase_price: string;
   }
 
@@ -157,6 +160,8 @@ const STANDARD_ORIGINS = [
       condition_name: 'BLACK ROLLED',
       lot_number: '',
       ordered_quantity: '5000',
+      pieces_qty: '1',
+      unit: 'PCS',
       purchase_price: '785'
     }
   ]);
@@ -166,7 +171,7 @@ const STANDARD_ORIGINS = [
       ...prev,
       {
         id: String(Date.now() + Math.random()),
-        grade_code: '1.2311',
+        grade_code: newPoCategory === 'Other' ? '' : '1.2311',
         grade_doc: '',
         section_name: 'Plate',
         diameter_width: '2000',
@@ -176,7 +181,9 @@ const STANDARD_ORIGINS = [
         condition_name: 'BLACK ROLLED',
         lot_number: '',
         ordered_quantity: '1000',
-        purchase_price: '750'
+        pieces_qty: '1',
+        unit: 'PCS',
+        purchase_price: newPoCategory === 'Other' ? '' : '750'
       }
     ]);
   };
@@ -347,27 +354,49 @@ const STANDARD_ORIGINS = [
     e.preventDefault();
     if (!newPoNumber.trim()) return;
 
-    const mappedItems = draftItems.map(item => ({
-      grade_code: item.grade_code || '1.2311',
-      grade_doc: item.grade_doc || undefined,
-      section_name: item.section_name || 'Plate',
-      diameter_width: parseFloat(item.diameter_width) || 0,
-      thickness: parseFloat(item.thickness) || 0,
-      length: parseFloat(item.length) || 0,
-      treatment: item.treatment || 'Annealed',
-      condition_name: item.condition_name || 'BLACK ROLLED',
-      lot_number: item.lot_number?.trim() || undefined,
-      ordered_quantity: parseFloat(item.ordered_quantity) || 0,
-      purchase_price: parseFloat(item.purchase_price) || 0,
-      currency: newCurrency,
-      unit: 'KG'
-    }));
+    const mappedItems = draftItems.map(item => {
+      if (newPoCategory === 'Other') {
+        const qtyVal = parseFloat(item.pieces_qty) || 0;
+        const unitVal = item.unit || 'PCS';
+        return {
+          grade_code: item.grade_code.trim() || 'Item',
+          section_name: 'Other',
+          diameter_width: null,
+          thickness: null,
+          length: null,
+          treatment: null,
+          condition_name: null,
+          lot_number: item.lot_number?.trim() || undefined,
+          ordered_quantity: 0,
+          pieces: `${qtyVal} ${unitVal.toLowerCase()}`,
+          purchase_price: parseFloat(item.purchase_price) || 0,
+          currency: newCurrency,
+          unit: unitVal
+        };
+      }
+      return {
+        grade_code: item.grade_code || '1.2311',
+        grade_doc: item.grade_doc || undefined,
+        section_name: item.section_name || 'Plate',
+        diameter_width: parseFloat(item.diameter_width) || 0,
+        thickness: parseFloat(item.thickness) || 0,
+        length: parseFloat(item.length) || 0,
+        treatment: item.treatment || 'Annealed',
+        condition_name: item.condition_name || 'BLACK ROLLED',
+        lot_number: item.lot_number?.trim() || undefined,
+        ordered_quantity: parseFloat(item.ordered_quantity) || 0,
+        purchase_price: parseFloat(item.purchase_price) || 0,
+        currency: newCurrency,
+        unit: 'KG'
+      };
+    });
 
     const finalCustomer = newCustomer === '__custom__' ? newCustomCustomer.trim() : newCustomer;
 
     const createdPO = dataStore.createPurchaseOrder({
       po_number: newPoNumber.trim(),
       order_date: newPoDate,
+      po_category: newPoCategory,
       supplier_name: newSupplierName || suppliers[0]?.supplier_name || 'Generic Supplier',
       customer_name: finalCustomer || 'Sandeep Edgetech (Self)',
       reference_person: newReferencePerson.trim() || undefined,
@@ -386,6 +415,7 @@ const STANDARD_ORIGINS = [
     });
 
     setIsNewPoOpen(false);
+    setNewPoCategory('Steel');
     setNewPoNumber('');
     setNewCustomer('Sandeep Edgetech (Self)');
     setNewCustomCustomer('');
@@ -409,6 +439,8 @@ const STANDARD_ORIGINS = [
         condition_name: 'BLACK ROLLED',
         lot_number: '',
         ordered_quantity: '5000',
+        pieces_qty: '1',
+        unit: 'PCS',
         purchase_price: '785'
       }
     ]);
@@ -1053,24 +1085,66 @@ const STANDARD_ORIGINS = [
 
               {/* Dynamic Line Items Section */}
               <div className="space-y-3 pt-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
                       <Package className="h-4 w-4 text-blue-600" />
-                      Material Line Items ({draftItems.length})
+                      {newPoCategory === 'Other' ? 'Other Items — Machine / Blades / Magnets' : 'Material Line Items'} ({draftItems.length})
                     </h3>
                     <p className="text-[11px] text-slate-500">
-                      Add all material specifications, dimensions, and weights for this contract
+                      {newPoCategory === 'Other'
+                        ? 'Enter item name, quantity/pcs with unit (PCS/SET/QTY), and unit price (weight stays 0 KG)'
+                        : 'Add all material specifications, dimensions, and weights for this contract'}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleAddDraftItem}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold border border-blue-200 transition-colors shadow-sm"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Add Another Item</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <div className="inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewPoCategory('Steel');
+                          setDraftItems(prev => prev.map((it, i) => (
+                            i === 0 && !it.grade_code
+                              ? { ...it, grade_code: '1.2311', ordered_quantity: it.ordered_quantity || '5000', purchase_price: it.purchase_price || '785' }
+                              : it
+                          )));
+                        }}
+                        className={`px-3 py-1 rounded-md font-bold transition-colors ${
+                          newPoCategory === 'Steel'
+                            ? 'bg-blue-600 text-white shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Steel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewPoCategory('Other');
+                          setDraftItems(prev => prev.map((it) => (
+                            it.grade_code === '1.2311' && it.purchase_price === '785'
+                              ? { ...it, grade_code: '', purchase_price: '', ordered_quantity: '0' }
+                              : { ...it, ordered_quantity: '0' }
+                          )));
+                        }}
+                        className={`px-3 py-1 rounded-md font-bold transition-colors ${
+                          newPoCategory === 'Other'
+                            ? 'bg-amber-600 text-white shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Other
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddDraftItem}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 hover:bg-blue-100 rounded-lg text-xs font-bold border border-blue-200 transition-colors shadow-sm"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add Another Item</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-3">
@@ -1081,7 +1155,7 @@ const STANDARD_ORIGINS = [
                           <span className="h-5 w-5 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center text-[10px] font-mono">
                             #{idx + 1}
                           </span>
-                          Line Item #{idx + 1} Specification
+                          {newPoCategory === 'Other' ? `Item #${idx + 1}` : `Line Item #${idx + 1} Specification`}
                         </span>
                         {draftItems.length > 1 && (
                           <button
@@ -1094,129 +1168,184 @@ const STANDARD_ORIGINS = [
                         )}
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        <div>
-                          <label className="block font-semibold mb-1 text-slate-700">Steel Grade *</label>
-                          <input
-                            type="text"
-                            required
-                            value={item.grade_code}
-                            onChange={(e) => handleUpdateDraftItem(idx, 'grade_code', e.target.value)}
-                            placeholder="e.g. 1.2311"
-                            className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold"
-                          />
+                      {newPoCategory === 'Other' ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                          <div className="sm:col-span-5">
+                            <label className="block font-semibold mb-1 text-slate-700">Item (Machine / Blade / Magnet) *</label>
+                            <input
+                              type="text"
+                              required
+                              value={item.grade_code}
+                              onChange={(e) => handleUpdateDraftItem(idx, 'grade_code', e.target.value)}
+                              placeholder="e.g. CNC Plate Milling Machine / Bimetal Bandsaw Blade"
+                              className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block font-semibold mb-1 text-slate-700">Qty / Pcs *</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              required
+                              value={item.pieces_qty}
+                              onChange={(e) => handleUpdateDraftItem(idx, 'pieces_qty', e.target.value)}
+                              placeholder="e.g. 3"
+                              className="w-full p-2 bg-white border border-blue-400 rounded-lg font-bold text-slate-900"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block font-semibold mb-1 text-slate-700">Unit</label>
+                            <select
+                              value={item.unit}
+                              onChange={(e) => handleUpdateDraftItem(idx, 'unit', e.target.value)}
+                              className="w-full p-2 bg-white border border-slate-300 rounded-lg font-semibold"
+                            >
+                              <option value="PCS">PCS</option>
+                              <option value="SET">SET</option>
+                              <option value="QTY">QTY</option>
+                            </select>
+                          </div>
+                          <div className="sm:col-span-3">
+                            <label className="block font-semibold mb-1 text-slate-700">Unit Price ({newCurrency})</label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={item.purchase_price}
+                              onChange={(e) => handleUpdateDraftItem(idx, 'purchase_price', e.target.value)}
+                              placeholder="0.00"
+                              className="w-full p-2 bg-white border border-slate-300 rounded-lg font-mono"
+                            />
+                          </div>
                         </div>
-                        <div>
-                          <label className="block font-semibold mb-1 text-slate-700">Doc Grade Alias</label>
-                          <input
-                            type="text"
-                            value={item.grade_doc}
-                            onChange={(e) => handleUpdateDraftItem(idx, 'grade_doc', e.target.value)}
-                            placeholder="e.g. 1.2312"
-                            className="w-full p-2 bg-white border border-slate-300 rounded-lg"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-semibold mb-1 text-slate-700">Section</label>
-                          <select
-                            value={item.section_name}
-                            onChange={(e) => handleUpdateDraftItem(idx, 'section_name', e.target.value)}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-lg"
-                          >
-                            <option value="Plate">Plate</option>
-                            <option value="Round">Round</option>
-                            <option value="FLAT">FLAT</option>
-                            <option value="Block">Block</option>
-                            <option value="Square">Square</option>
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block font-semibold mb-1 text-slate-700">Treatment</label>
-                          <input
-                            type="text"
-                            value={item.treatment}
-                            onChange={(e) => handleUpdateDraftItem(idx, 'treatment', e.target.value)}
-                            placeholder="Annealed / Q&T"
-                            className="w-full p-2 bg-white border border-slate-300 rounded-lg"
-                          />
-                        </div>
-                      </div>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                            <div>
+                              <label className="block font-semibold mb-1 text-slate-700">Steel Grade *</label>
+                              <input
+                                type="text"
+                                required
+                                value={item.grade_code}
+                                onChange={(e) => handleUpdateDraftItem(idx, 'grade_code', e.target.value)}
+                                placeholder="e.g. 1.2311"
+                                className="w-full p-2 bg-white border border-slate-300 rounded-lg font-bold"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold mb-1 text-slate-700">Doc Grade Alias</label>
+                              <input
+                                type="text"
+                                value={item.grade_doc}
+                                onChange={(e) => handleUpdateDraftItem(idx, 'grade_doc', e.target.value)}
+                                placeholder="e.g. 1.2312"
+                                className="w-full p-2 bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold mb-1 text-slate-700">Section</label>
+                              <select
+                                value={item.section_name}
+                                onChange={(e) => handleUpdateDraftItem(idx, 'section_name', e.target.value)}
+                                className="w-full p-2 bg-white border border-slate-300 rounded-lg"
+                              >
+                                <option value="Plate">Plate</option>
+                                <option value="Round">Round</option>
+                                <option value="FLAT">FLAT</option>
+                                <option value="Block">Block</option>
+                                <option value="Square">Square</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block font-semibold mb-1 text-slate-700">Treatment</label>
+                              <input
+                                type="text"
+                                value={item.treatment}
+                                onChange={(e) => handleUpdateDraftItem(idx, 'treatment', e.target.value)}
+                                placeholder="Annealed / Q&T"
+                                className="w-full p-2 bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                          </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                        <div>
-                          <label className="block font-semibold mb-1 text-slate-700">Dia / Width (mm)</label>
-                          <input
-                            type="number"
-                            value={item.diameter_width}
-                            onChange={(e) => handleUpdateDraftItem(idx, 'diameter_width', e.target.value)}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-lg"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-semibold mb-1 text-slate-700">Thickness (mm)</label>
-                          <input
-                            type="number"
-                            value={item.thickness}
-                            onChange={(e) => handleUpdateDraftItem(idx, 'thickness', e.target.value)}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-lg"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-semibold mb-1 text-slate-700">Length (mm)</label>
-                          <input
-                            type="number"
-                            value={item.length}
-                            onChange={(e) => handleUpdateDraftItem(idx, 'length', e.target.value)}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-lg"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-semibold mb-1 text-slate-700">Ordered Qty (KG) *</label>
-                          <input
-                            type="number"
-                            required
-                            value={item.ordered_quantity}
-                            onChange={(e) => handleUpdateDraftItem(idx, 'ordered_quantity', e.target.value)}
-                            className="w-full p-2 bg-white border border-blue-400 rounded-lg font-bold text-slate-900"
-                          />
-                        </div>
-                        <div>
-                          <label className="block font-semibold mb-1 text-slate-700">Unit Price ({newCurrency})</label>
-                          <input
-                            type="number"
-                            value={item.purchase_price}
-                            onChange={(e) => handleUpdateDraftItem(idx, 'purchase_price', e.target.value)}
-                            className="w-full p-2 bg-white border border-slate-300 rounded-lg"
-                          />
-                        </div>
-                      </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                            <div>
+                              <label className="block font-semibold mb-1 text-slate-700">Dia / Width (mm)</label>
+                              <input
+                                type="number"
+                                value={item.diameter_width}
+                                onChange={(e) => handleUpdateDraftItem(idx, 'diameter_width', e.target.value)}
+                                className="w-full p-2 bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold mb-1 text-slate-700">Thickness (mm)</label>
+                              <input
+                                type="number"
+                                value={item.thickness}
+                                onChange={(e) => handleUpdateDraftItem(idx, 'thickness', e.target.value)}
+                                className="w-full p-2 bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold mb-1 text-slate-700">Length (mm)</label>
+                              <input
+                                type="number"
+                                value={item.length}
+                                onChange={(e) => handleUpdateDraftItem(idx, 'length', e.target.value)}
+                                className="w-full p-2 bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold mb-1 text-slate-700">Ordered Qty (KG) *</label>
+                              <input
+                                type="number"
+                                required
+                                value={item.ordered_quantity}
+                                onChange={(e) => handleUpdateDraftItem(idx, 'ordered_quantity', e.target.value)}
+                                className="w-full p-2 bg-white border border-blue-400 rounded-lg font-bold text-slate-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-semibold mb-1 text-slate-700">Unit Price ({newCurrency})</label>
+                              <input
+                                type="number"
+                                value={item.purchase_price}
+                                onChange={(e) => handleUpdateDraftItem(idx, 'purchase_price', e.target.value)}
+                                className="w-full p-2 bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                          </div>
 
-                      <div className="pt-1 border-t border-slate-200/60">
-                        <label className="block font-semibold mb-1 text-slate-700">Surface Condition</label>
-                        <div className="flex gap-1.5 max-w-md">
-                          <select
-                            value={STANDARD_SURFACE_CONDITIONS.includes(item.condition_name) ? item.condition_name : '__custom__'}
-                            onChange={(e) => {
-                              if (e.target.value !== '__custom__') {
-                                handleUpdateDraftItem(idx, 'condition_name', e.target.value);
-                              }
-                            }}
-                            className="w-1/2 p-2 bg-white border border-slate-300 rounded-lg text-xs"
-                          >
-                            {STANDARD_SURFACE_CONDITIONS.map(c => (
-                              <option key={c} value={c}>{c}</option>
-                            ))}
-                            <option value="__custom__">Custom / Other...</option>
-                          </select>
-                          <input
-                            type="text"
-                            value={item.condition_name}
-                            onChange={(e) => handleUpdateDraftItem(idx, 'condition_name', e.target.value)}
-                            placeholder="e.g. BLACK ROLLED"
-                            className="w-1/2 p-2 bg-white border border-slate-300 rounded-lg"
-                          />
-                        </div>
-                      </div>
+                          <div className="pt-1 border-t border-slate-200/60">
+                            <label className="block font-semibold mb-1 text-slate-700">Surface Condition</label>
+                            <div className="flex gap-1.5 max-w-md">
+                              <select
+                                value={STANDARD_SURFACE_CONDITIONS.includes(item.condition_name) ? item.condition_name : '__custom__'}
+                                onChange={(e) => {
+                                  if (e.target.value !== '__custom__') {
+                                    handleUpdateDraftItem(idx, 'condition_name', e.target.value);
+                                  }
+                                }}
+                                className="w-1/2 p-2 bg-white border border-slate-300 rounded-lg text-xs"
+                              >
+                                {STANDARD_SURFACE_CONDITIONS.map(c => (
+                                  <option key={c} value={c}>{c}</option>
+                                ))}
+                                <option value="__custom__">Custom / Other...</option>
+                              </select>
+                              <input
+                                type="text"
+                                value={item.condition_name}
+                                onChange={(e) => handleUpdateDraftItem(idx, 'condition_name', e.target.value)}
+                                placeholder="e.g. BLACK ROLLED"
+                                className="w-1/2 p-2 bg-white border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                          </div>
+                        </>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1224,19 +1353,26 @@ const STANDARD_ORIGINS = [
                 {/* Contract Real-Time Aggregates Widget */}
                 {(() => {
                   const totalKg = draftItems.reduce((acc, i) => acc + (parseFloat(i.ordered_quantity) || 0), 0);
-                  const totalVal = draftItems.reduce((acc, i) => acc + ((parseFloat(i.ordered_quantity) || 0) * (parseFloat(i.purchase_price) || 0)), 0);
+                  const totalPieces = draftItems.reduce((acc, i) => acc + (parseFloat(i.pieces_qty) || 0), 0);
+                  const totalVal = newPoCategory === 'Other'
+                    ? draftItems.reduce((acc, i) => acc + ((parseFloat(i.pieces_qty) || 0) * (parseFloat(i.purchase_price) || 0)), 0)
+                    : draftItems.reduce((acc, i) => acc + ((parseFloat(i.ordered_quantity) || 0) * (parseFloat(i.purchase_price) || 0)), 0);
                   return (
                     <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 flex items-center justify-between text-xs">
                       <div>
                         <span className="text-[10px] uppercase font-bold text-blue-700 block tracking-wider">Contract Total Summary</span>
                         <span className="text-slate-600">
-                          {draftItems.length} line item{draftItems.length > 1 ? 's' : ''} configured
+                          {draftItems.length} line item{draftItems.length > 1 ? 's' : ''} configured ({newPoCategory})
                         </span>
                       </div>
                       <div className="flex items-center gap-6">
                         <div className="text-right">
-                          <span className="text-[10px] text-slate-400 block font-semibold">Total Contract Weight</span>
-                          <strong className="text-sm font-bold text-blue-900">{formatWeight(totalKg)}</strong>
+                          <span className="text-[10px] text-slate-400 block font-semibold">
+                            {newPoCategory === 'Other' ? 'Total Qty / Weight' : 'Total Contract Weight'}
+                          </span>
+                          <strong className="text-sm font-bold text-blue-900">
+                            {newPoCategory === 'Other' ? `${totalPieces.toLocaleString()} Units (0 KG)` : formatWeight(totalKg)}
+                          </strong>
                         </div>
                         <div className="text-right">
                           <span className="text-[10px] text-slate-400 block font-semibold">Estimated Value</span>

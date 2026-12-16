@@ -376,6 +376,10 @@ function ShipmentStatusContent() {
             const unitPrice = i.price > 100 ? (i.price / 1000) : i.price;
             return sum + (unitPrice * i.weight);
           }
+          if (i.price && (!i.weight || i.weight === 0) && i.pieces) {
+            const qty = parseFloat(String(i.pieces)) || 0;
+            return sum + (qty * i.price);
+          }
           return sum;
         }, 0);
       }

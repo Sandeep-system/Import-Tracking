@@ -142,6 +142,7 @@ export interface PurchaseOrder {
   expected_delivery_date?: string | null;
   remarks?: string | null;
   status: POStatus;
+  po_category?: 'Steel' | 'Other';
   is_closed: boolean;
   close_reason?: string | null;
   legacy_source_sheet?: string | null;
