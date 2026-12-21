@@ -1297,6 +1297,30 @@ function LotsContent() {
               {modalTab === 'shipping' && (() => {
                 const incItems = dataStore.getIncomingStockByLot(selectedLot.lot_number);
                 const first = incItems[0];
+                const lotKey = (selectedLot.lot_number || '').trim().toLowerCase();
+                const allPOs = dataStore.getPurchaseOrders();
+                let linkedPO = allPOs.find(p =>
+                  (p.items || []).some(it =>
+                    (it.lot_number || '').trim().toLowerCase() === lotKey ||
+                    it.id === selectedLot.purchase_order_item_id
+                  )
+                );
+                if (!linkedPO && selectedLot.po_number) {
+                  const firstPoNum = selectedLot.po_number.split(',')[0]?.trim();
+                  linkedPO = allPOs.find(p => p.po_number === firstPoNum);
+                }
+                const linkedItem = linkedPO?.items?.find(it =>
+                  (it.lot_number || '').trim().toLowerCase() === lotKey ||
+                  it.id === selectedLot.purchase_order_item_id
+                ) || linkedPO?.items?.[0];
+
+                const dischargePort = first?.port || linkedItem?.destination_port || linkedPO?.destination || 'N.S.';
+                const delivTerms = first?.delivery_terms || linkedItem?.delivery_terms || linkedPO?.delivery_terms || 'FOB';
+                const payTerms = first?.payment_terms || linkedItem?.payment_terms || linkedPO?.payment_terms || lotMetaMap[selectedLot.id]?.paymentTerms || 'DP at sight';
+                const etaDate = first?.eta_seaport || linkedItem?.eta_seaport || linkedPO?.expected_delivery_date || '';
+                const shipDate = first?.date_of_shipment || linkedItem?.date_of_shipment || '';
+                const originMake = first?.make || linkedPO?.origin || linkedPO?.origin_make_name || 'Standard';
+
                 return (
                   <div className="space-y-4">
                     <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
@@ -1304,39 +1328,39 @@ function LotsContent() {
                         <span className="text-[10px] text-slate-400 uppercase font-bold block">Discharge Port</span>
                         <span className="font-bold text-slate-800 flex items-center gap-1 mt-0.5">
                           <MapPin className="h-3.5 w-3.5 text-red-500" />
-                          {first?.port || 'N.S.'}
+                          {dischargePort}
                         </span>
                       </div>
 
                       <div>
                         <span className="text-[10px] text-slate-400 uppercase font-bold block">Delivery Terms</span>
-                        <span className="font-bold text-slate-800 block mt-0.5">{first?.delivery_terms || 'FOB'}</span>
+                        <span className="font-bold text-slate-800 block mt-0.5">{delivTerms}</span>
                       </div>
 
                       <div>
                         <span className="text-[10px] text-slate-400 uppercase font-bold block">Payment Terms</span>
                         <span className="font-bold text-slate-800 block mt-0.5">
-                          {first?.payment_terms || lotMetaMap[selectedLot.id]?.paymentTerms || 'DP at sight'}
+                          {payTerms}
                         </span>
                       </div>
 
                       <div>
                         <span className="text-[10px] text-slate-400 uppercase font-bold block">Vessel Sea Port ETA</span>
                         <span className="font-bold text-slate-800 block mt-0.5">
-                          {first?.eta_seaport ? formatDate(first.eta_seaport) : '—'}
+                          {etaDate ? formatDate(etaDate) : '—'}
                         </span>
                       </div>
 
                       <div>
                         <span className="text-[10px] text-slate-400 uppercase font-bold block">Shipment Date</span>
                         <span className="font-bold text-slate-800 block mt-0.5">
-                          {first?.date_of_shipment ? formatDate(first.date_of_shipment) : '—'}
+                          {shipDate ? formatDate(shipDate) : '—'}
                         </span>
                       </div>
 
                       <div>
                         <span className="text-[10px] text-slate-400 uppercase font-bold block">Mill / Country of Origin</span>
-                        <span className="font-bold text-slate-800 block mt-0.5">{first?.make || 'Standard'}</span>
+                        <span className="font-bold text-slate-800 block mt-0.5">{originMake}</span>
                       </div>
 
                       <div>

@@ -799,6 +799,8 @@ class Store {
     const item = po.items.find(i => i.id === itemId);
     if (!item) throw new Error(`PO Line Item ${itemId} not found in PO ${po.po_number}`);
 
+    const oldLotNo = item.lot_number ? String(item.lot_number).trim() : '';
+
     if (updates.grade_code !== undefined) item.grade_code = String(updates.grade_code).trim();
     if (updates.grade_doc !== undefined) item.grade_doc = updates.grade_doc ? String(updates.grade_doc).trim() : null;
     if (updates.section_name !== undefined) item.section_name = String(updates.section_name).trim();
@@ -831,16 +833,22 @@ class Store {
     this.computeItemQuantities(item);
     this.recomputePOAggregates(po);
 
-    // Sync with corresponding incomingStock item if present
-    const incomingItem = (this.state.incomingStock || []).find(
-      i => i.linked_po_number === po.po_number && (i.id.includes(item.id) || (item.lot_number && i.lot_number === item.lot_number))
+    // Sync with all matching incomingStock items if present
+    const newLotNo = item.lot_number ? String(item.lot_number).trim() : '';
+    const matchingIncoming = (this.state.incomingStock || []).filter(
+      i =>
+        i.linked_po_number === po.po_number &&
+        (i.id.includes(item.id) ||
+          (oldLotNo && i.lot_number === oldLotNo) ||
+          (newLotNo && i.lot_number === newLotNo))
     );
-    if (incomingItem) {
+    for (const incomingItem of matchingIncoming) {
       if (item.grade_code) incomingItem.grade = item.grade_code;
       if (item.diameter_width !== undefined) incomingItem.dia_w = item.diameter_width;
       if (item.thickness !== undefined) incomingItem.t = item.thickness;
       if (item.length !== undefined) incomingItem.l = item.length;
       if (item.pieces !== undefined) incomingItem.pieces = item.pieces;
+      if (updates.lot_number !== undefined) incomingItem.lot_number = item.lot_number || '';
       if (item.heat_no !== undefined) incomingItem.heat_no = item.heat_no;
       if (item.sims !== undefined) incomingItem.sims = item.sims;
       if (item.hsn_code !== undefined) incomingItem.hsn_code = item.hsn_code;
@@ -852,6 +860,25 @@ class Store {
       if (item.date_of_shipment !== undefined) incomingItem.date_of_shipment = item.date_of_shipment;
       if (item.eta_seaport !== undefined) incomingItem.eta_seaport = item.eta_seaport;
       if (updates.purchase_price !== undefined) incomingItem.price = item.purchase_price;
+    }
+
+    // If lot number changed, remove orphaned old lot entry when no longer referenced anywhere
+    if (oldLotNo && oldLotNo.toLowerCase() !== newLotNo.toLowerCase()) {
+      const oldLower = oldLotNo.toLowerCase();
+      const stillInPO = this.state.purchaseOrders.some(p =>
+        (p.items || []).some(it => (it.lot_number || '').trim().toLowerCase() === oldLower)
+      );
+      const stillInInc = (this.state.incomingStock || []).some(
+        inc => (inc.lot_number || '').trim().toLowerCase() === oldLower
+      );
+      const stillInRec = (this.state.receipts || []).some(
+        r => (r.lot_number || '').trim().toLowerCase() === oldLower
+      );
+      if (!stillInPO && !stillInInc && !stillInRec) {
+        this.state.lots = this.state.lots.filter(
+          l => (l.lot_number || '').trim().toLowerCase() !== oldLower || (l.total_allocated_sold_qty || 0) > 0
+        );
+      }
     }
 
     this.addAuditLog(
@@ -2323,6 +2350,14 @@ class Store {
         existing.total_received_qty = agg.total_received_qty;
         existing.available_qty = Math.max(0, agg.total_received_qty - (existing.total_allocated_sold_qty || 0));
         existing.status = existing.available_qty > 0 ? 'Available' : 'Allocated';
+        const nextGrades = Array.from(agg.grade_codes).filter(Boolean).join(', ');
+        if (nextGrades) existing.grade_code = nextGrades;
+        const nextSections = Array.from(agg.sections).filter(Boolean).join(', ');
+        if (nextSections) existing.section_name = nextSections;
+        const nextDims = Array.from(agg.dimensions).slice(0, 3).join(', ');
+        if (nextDims) existing.dimensions_display = nextDims;
+        const nextSups = Array.from(agg.suppliers).filter(Boolean).join(', ');
+        if (nextSups) existing.supplier_name = nextSups;
         if (allPos.length > 0) {
           existing.po_number = allPos.join(', ');
           existing.linked_pos = allPos;
