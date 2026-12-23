@@ -549,6 +549,7 @@ const STANDARD_ORIGINS = [
             <option value="Received">Received</option>
             <option value="Partially Received">Partially Received</option>
             <option value="Closed">Closed</option>
+            <option value="Cancelled">Cancelled</option>
           </select>
 
           {/* Supplier Filter */}
@@ -718,13 +719,20 @@ const STANDARD_ORIGINS = [
                 paginatedPOs.map((po, idx) => (
                   <tr key={`${po.id}-${po.po_number || idx}`} className="hover:bg-slate-50/80 transition-colors group">
                     <td className="table-cell">
-                      <Link 
-                        href={`/purchasing/purchase-orders/${po.po_number}`}
-                        className="font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1.5"
-                      >
-                        <ShoppingBag className="h-3.5 w-3.5 text-blue-500" />
-                        <span>PO {po.po_number}</span>
-                      </Link>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <Link 
+                          href={`/purchasing/purchase-orders/${po.po_number}`}
+                          className="font-bold text-blue-600 hover:text-blue-800 flex items-center gap-1.5"
+                        >
+                          <ShoppingBag className="h-3.5 w-3.5 text-blue-500" />
+                          <span>PO {po.po_number}</span>
+                        </Link>
+                        {po.status === 'Cancelled' && (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold uppercase tracking-tight">
+                            Cancel
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="table-cell text-slate-600">{formatDate(po.order_date)}</td>
                     <td className="table-cell">

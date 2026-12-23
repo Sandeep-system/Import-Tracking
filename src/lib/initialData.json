@@ -12680,7 +12680,7 @@
       "po_number": "709",
       "order_date": "2021-09-01",
       "supplier_name": "Dongguan City Baogao Imp. And Exp.Co.Ltd.",
-      "customer_name": "Cancel",
+      "customer_name": "SE",
       "reference_person": "Keyur",
       "origin": "China",
       "destination": "Nhava Sheva",
@@ -12950,7 +12950,7 @@
         }
       ],
       "supplier_id": "sup-dongguancitybaogaoimpandexp",
-      "status": "Closed — Fully Received",
+      "status": "Cancelled",
       "is_closed": true,
       "total_ordered_qty": 100530,
       "total_received_qty": 0,
@@ -12959,7 +12959,8 @@
       "total_physical_short_qty": 0,
       "total_actionable_pending_qty": 0,
       "created_at": "2026-11-26T05:58:39.265Z",
-      "updated_at": "2026-11-26T05:58:39.265Z"
+      "updated_at": "2026-11-26T05:58:39.265Z",
+      "close_reason": "Cancelled"
     },
     {
       "id": "po-710",
@@ -91444,7 +91445,7 @@
       "po_number": "861",
       "order_date": "2022-01-12",
       "supplier_name": "Asianet Metal",
-      "customer_name": "CANCEL",
+      "customer_name": "SE",
       "reference_person": "Pai G",
       "origin": "Dongbei",
       "destination": "N.S.",
@@ -92482,7 +92483,7 @@
         }
       ],
       "supplier_id": "sup-asianetmetal",
-      "status": "Closed — Fully Received",
+      "status": "Cancelled",
       "is_closed": true,
       "total_ordered_qty": 53000,
       "total_received_qty": 0,
@@ -92491,7 +92492,8 @@
       "total_physical_short_qty": 0,
       "total_actionable_pending_qty": 0,
       "created_at": "2026-11-26T05:58:39.271Z",
-      "updated_at": "2026-11-26T05:58:39.271Z"
+      "updated_at": "2026-11-26T05:58:39.271Z",
+      "close_reason": "Cancelled"
     },
     {
       "id": "po-862",
@@ -227646,7 +227648,7 @@
       "po_number": "1064",
       "order_date": "2025-06-13",
       "supplier_name": "Konsond LLC",
-      "customer_name": "Cancel",
+      "customer_name": "SE",
       "reference_person": "Keyur",
       "origin": "China",
       "destination": "Nhava Sheva",
@@ -227692,7 +227694,7 @@
         }
       ],
       "supplier_id": "sup-konsond",
-      "status": "Closed — Fully Received",
+      "status": "Cancelled",
       "is_closed": true,
       "total_ordered_qty": 0,
       "total_received_qty": 0,
@@ -227701,7 +227703,8 @@
       "total_physical_short_qty": 0,
       "total_actionable_pending_qty": 0,
       "created_at": "2026-11-26T05:58:39.278Z",
-      "updated_at": "2026-11-26T05:58:39.278Z"
+      "updated_at": "2026-11-26T05:58:39.278Z",
+      "close_reason": "Cancelled"
     },
     {
       "id": "po-1065",
@@ -265603,14 +265606,6 @@
       "id": "sup-cosenmechatronics",
       "supplier_name": "COSEN MECHATRONICS CO. LTD",
       "country": "COSEN",
-      "currency": "USD",
-      "lead_time_days": 45,
-      "is_active": true
-    },
-    {
-      "id": "sup-cancel",
-      "supplier_name": "CANCEL",
-      "country": "CANCEL",
       "currency": "USD",
       "lead_time_days": 45,
       "is_active": true

@@ -175,6 +175,12 @@ class Store {
       // Link incoming stock to purchase orders on initial state
       this.linkIncomingStockWithPOs();
       for (const po of this.state.purchaseOrders) {
+        if ((po.customer_name || '').trim().toLowerCase() === 'cancel') {
+          po.customer_name = 'SE';
+          po.status = 'Cancelled';
+          po.is_closed = true;
+          po.close_reason = po.close_reason || 'Cancelled';
+        }
         this.recomputePOAggregates(po);
       }
 
@@ -2024,7 +2030,10 @@ class Store {
     const hasShortage = po.items.some(i => (i.physical_short_qty || 0) > 0 && ((i.actionable_pending_qty || 0) > 0));
     const hasOverReceived = po.items.some(i => i.status === 'Over Received' || (i.balance_quantity || 0) < 0);
 
-    if (po.is_closed) {
+    if (po.status === 'Cancelled' || po.close_reason === 'Cancelled') {
+      po.status = 'Cancelled';
+      po.is_closed = true;
+    } else if (po.is_closed) {
       po.status = 'Closed';
     } else if (po.items.length > 0 && po.items.every(i => i.status === 'Received' || i.status?.startsWith('Closed'))) {
       po.status = po.total_received_qty > 0 ? 'Received' : 'Closed';
@@ -2419,6 +2428,7 @@ class Store {
     const unique: Supplier[] = [];
     for (const s of (this.state.suppliers || [])) {
       if (!s || !s.supplier_name) continue;
+      if (s.id === 'sup-cancel' || s.supplier_name.trim().toLowerCase() === 'cancel') continue;
       const key = canonicalSupplierKey(s.supplier_name) || (s.id || s.supplier_name).trim().toLowerCase();
       if (!seen.has(key)) {
         seen.add(key);
