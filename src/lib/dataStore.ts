@@ -1403,7 +1403,7 @@ class Store {
   public addBulkReceipt(params: {
     poIdOrNumber: string;
     itemIds: string[];
-    lotNumber: string;
+    lotNumber?: string;
     supplierInvoice?: string;
     supplierInvoiceDate?: string;
     receiptDate?: string;
@@ -1419,38 +1419,41 @@ class Store {
     );
     if (!po) throw new Error(`Purchase order ${params.poIdOrNumber} not found`);
 
-    const lotNo = params.lotNumber.trim();
-    if (!lotNo) throw new Error('Lot Number is required');
+    const lotNo = (params.lotNumber || '').trim();
     const invoiceNo = (params.supplierInvoice || '').trim();
     const invoiceDate = params.supplierInvoiceDate || new Date().toISOString().split('T')[0];
     const receiptDate = params.receiptDate || invoiceDate;
 
-    // Resolve or create shared lot
-    let lot = this.state.lots.find(l => l.lot_number.toLowerCase() === lotNo.toLowerCase());
+    // Resolve or create shared lot only when a Lot Number is provided
+    let lot: Lot | undefined = lotNo
+      ? this.state.lots.find(l => l.lot_number.toLowerCase() === lotNo.toLowerCase())
+      : undefined;
     const selectedItems = (po.items || []).filter(i => params.itemIds.includes(i.id));
 
-    if (!lot) {
-      const firstItem = selectedItems[0];
-      const grades = selectedItems.map(i => i.grade_code).filter((v, idx, a) => a.indexOf(v) === idx).join(', ');
-      lot = {
-        id: `lot-${lotNo}-${Date.now()}`,
-        lot_number: lotNo,
-        purchase_order_item_id: firstItem?.id || params.itemIds[0],
-        po_number: po.po_number,
-        supplier_name: po.supplier_name,
-        grade_code: grades || firstItem?.grade_code || 'Steel Grade',
-        section_name: firstItem?.section_name || 'Multiple Sections',
-        dimensions_display: `${selectedItems.length} PO Items: ${grades}`,
-        total_received_qty: 0,
-        total_allocated_sold_qty: 0,
-        available_qty: 0,
-        warehouse_location: params.warehouseLocation || 'Nhava Sheva Warehouse',
-        status: 'Available',
-        created_at: new Date().toISOString()
-      };
-      this.state.lots.unshift(lot);
-    } else if (params.warehouseLocation) {
-      lot.warehouse_location = params.warehouseLocation;
+    if (lotNo) {
+      if (!lot) {
+        const firstItem = selectedItems[0];
+        const grades = selectedItems.map(i => i.grade_code).filter((v, idx, a) => a.indexOf(v) === idx).join(', ');
+        lot = {
+          id: `lot-${lotNo}-${Date.now()}`,
+          lot_number: lotNo,
+          purchase_order_item_id: firstItem?.id || params.itemIds[0],
+          po_number: po.po_number,
+          supplier_name: po.supplier_name,
+          grade_code: grades || firstItem?.grade_code || 'Steel Grade',
+          section_name: firstItem?.section_name || 'Multiple Sections',
+          dimensions_display: `${selectedItems.length} PO Items: ${grades}`,
+          total_received_qty: 0,
+          total_allocated_sold_qty: 0,
+          available_qty: 0,
+          warehouse_location: params.warehouseLocation || 'Nhava Sheva Warehouse',
+          status: 'Available',
+          created_at: new Date().toISOString()
+        };
+        this.state.lots.unshift(lot);
+      } else if (params.warehouseLocation) {
+        lot.warehouse_location = params.warehouseLocation;
+      }
     }
 
     const createdReceipts: Receipt[] = [];
@@ -1486,7 +1489,7 @@ class Store {
       if (qty <= 0) continue;
 
       // Update item properties directly in the store PO
-      item.lot_number = lotNo;
+      if (lotNo) item.lot_number = lotNo;
       item.status = 'Ready to Ship';
       item.ready_quantity = qty;
       const piecesVal = params.itemPieces && params.itemPieces[item.id] !== undefined
@@ -1497,8 +1500,10 @@ class Store {
       if (params.portOfLoading !== undefined) item.port_of_loading = params.portOfLoading.trim() || null;
       if (params.warehouseLocation) item.destination_port = item.destination_port || params.warehouseLocation.trim();
 
-      lot.total_received_qty += qty;
-      lot.available_qty += qty;
+      if (lot) {
+        lot.total_received_qty += qty;
+        lot.available_qty += qty;
+      }
 
       const receiptId = `rec-${po.po_number}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       const receiptNumber = `REC-${po.po_number}-${String((item.receipts?.length || 0) + 1).padStart(2, '0')}`;
@@ -1506,8 +1511,8 @@ class Store {
         id: receiptId,
         purchase_order_item_id: item.id,
         po_number: po.po_number,
-        lot_id: lot.id,
-        lot_number: lot.lot_number,
+        lot_id: lot?.id || null,
+        lot_number: lot?.lot_number || null,
         receipt_number: receiptNumber,
         receipt_date: receiptDate,
         received_quantity: qty,
@@ -1534,7 +1539,7 @@ class Store {
       let incomingItem = (this.state.incomingStock || []).find(
         i => i.id === incId || (i as any).linked_po_item_id === item.id || i.id.includes(item.id)
       );
-      if (!incomingItem) {
+      if (!incomingItem && lotLower) {
         incomingItem = (this.state.incomingStock || []).find(
           i => i.linked_po_number === po.po_number && (i.lot_number || '').trim().toLowerCase() === lotLower && Math.abs((Number(i.weight) || 0) - qty) < 1
         );
@@ -1587,21 +1592,23 @@ class Store {
         this.state.incomingStock.unshift(incomingItem);
       }
 
-      // Create Inventory Transaction Ledger Entry
-      const tx: InventoryTransaction = {
-        id: `tx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        lot_id: lot.id,
-        lot_number: lot.lot_number,
-        transaction_type: 'PURCHASE_RECEIPT',
-        quantity: qty,
-        reference_type: 'receipts',
-        reference_id: newReceipt.id,
-        reference_display: `PO ${po.po_number} / Item #${item.line_number} (Inv: ${invoiceNo})`,
-        transaction_date: receiptDate,
-        remarks: params.remarks || `Physical receipt against PO ${po.po_number} (Bulk)`,
-        created_at: new Date().toISOString()
-      };
-      this.state.inventoryTransactions.unshift(tx);
+      // Create Inventory Transaction Ledger Entry when a Lot is assigned
+      if (lot) {
+        const tx: InventoryTransaction = {
+          id: `tx-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          lot_id: lot.id,
+          lot_number: lot.lot_number,
+          transaction_type: 'PURCHASE_RECEIPT',
+          quantity: qty,
+          reference_type: 'receipts',
+          reference_id: newReceipt.id,
+          reference_display: `PO ${po.po_number} / Item #${item.line_number} (Inv: ${invoiceNo})`,
+          transaction_date: receiptDate,
+          remarks: params.remarks || `Physical receipt against PO ${po.po_number} (Bulk)`,
+          created_at: new Date().toISOString()
+        };
+        this.state.inventoryTransactions.unshift(tx);
+      }
     }
 
     this.recomputePOAggregates(po);
@@ -1610,7 +1617,7 @@ class Store {
       'RECEIPT_ENTRY',
       'purchase_orders',
       po.id,
-      `Bulk received ${createdReceipts.length} items for PO ${po.po_number} under Lot ${lot.lot_number} and Invoice ${invoiceNo}`
+      `Bulk received ${createdReceipts.length} items for PO ${po.po_number}${lot ? ` under Lot ${lot.lot_number}` : ''}${invoiceNo ? ` and Invoice ${invoiceNo}` : ''}`
     );
 
     this.save();

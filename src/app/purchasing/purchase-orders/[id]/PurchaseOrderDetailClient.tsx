@@ -510,13 +510,6 @@ const STANDARD_ORIGINS = [
     if (!po) return;
     setBulkError(null);
 
-    if (bulkMode === 'READY') {
-      if (!bulkLotNumber.trim()) {
-        setBulkError('Please enter a Lot Number.');
-        return;
-      }
-    }
-
     if (bulkMode === 'SHIP') {
       if (!bulkDateOfShipment) {
         setBulkError('Please enter Date of Shipment.');
@@ -3106,7 +3099,7 @@ const STANDARD_ORIGINS = [
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="font-semibold text-slate-700">
-                        Lot Number {bulkMode === 'READY' ? '*' : '(Optional)'}
+                        Lot Number (Optional)
                       </label>
                       <button
                         type="button"
@@ -3122,7 +3115,6 @@ const STANDARD_ORIGINS = [
                     </div>
                     <input
                       type="text"
-                      required={bulkMode === 'READY'}
                       value={bulkLotNumber}
                       onChange={(e) => {
                         setBulkLotNumber(e.target.value);
